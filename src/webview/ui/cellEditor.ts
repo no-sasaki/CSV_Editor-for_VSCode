@@ -1,7 +1,7 @@
 export class CellEditor {
   private container: HTMLDivElement;
   private input: HTMLTextAreaElement;
-  private isEditing = false;
+  private editing = false;
   private row = -1;
   private col = -1;
   private onCommit: (row: number, col: number, newValue: string, moveDir: 'down' | 'right' | 'none') => void;
@@ -42,14 +42,19 @@ export class CellEditor {
 
     this.input.addEventListener('keydown', (e) => this.handleKeyDown(e));
     this.input.addEventListener('blur', () => {
-      if (this.isEditing) {
+      if (this.editing) {
         this.commit('none');
       }
     });
   }
 
   public get active(): boolean {
-    return this.isEditing;
+    return this.editing;
+  }
+
+  /** グローバル操作が編集中のキーを再解釈しないための問い合わせ口。 */
+  public isEditing(): boolean {
+    return this.editing;
   }
 
   public startEdit(
@@ -64,7 +69,7 @@ export class CellEditor {
   ) {
     this.row = row;
     this.col = col;
-    this.isEditing = true;
+    this.editing = true;
 
     this.container.style.left = `${x}px`;
     this.container.style.top = `${y}px`;
@@ -85,6 +90,7 @@ export class CellEditor {
 
   private handleKeyDown(e: KeyboardEvent) {
     if (e.key === 'Enter') {
+      e.stopPropagation();
       if (e.altKey) {
         // セル内改行
         e.preventDefault();
@@ -103,23 +109,25 @@ export class CellEditor {
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       this.cancel();
     } else if (e.key === 'Tab') {
       e.preventDefault();
+      e.stopPropagation();
       this.commit(e.shiftKey ? 'none' : 'right');
     }
   }
 
   private commit(moveDir: 'down' | 'right' | 'none') {
-    if (!this.isEditing) return;
-    this.isEditing = false;
+    if (!this.editing) return;
+    this.editing = false;
     this.container.style.display = 'none';
     this.onCommit(this.row, this.col, this.input.value, moveDir);
   }
 
   private cancel() {
-    if (!this.isEditing) return;
-    this.isEditing = false;
+    if (!this.editing) return;
+    this.editing = false;
     this.container.style.display = 'none';
     this.onCancel();
   }

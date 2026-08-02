@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as vscode from 'vscode';
+import { createTranslator, Translator } from '../shared/i18n';
 
 export type DetectedEncoding = 'UTF-8' | 'UTF-8 with BOM' | 'UTF-16 LE' | 'UTF-16 BE' | 'CP932';
 export type RawLineEnding = 'lf' | 'crlf' | 'cr' | 'none';
@@ -77,8 +78,10 @@ export function probeFileEncoding(uri: vscode.Uri, decodedDocumentText: string):
   }
 }
 
-export function createEncodingWarningMessage(encoding: DetectedEncoding): string {
-  return `このファイルは ${encoding} と推定されますが、現在の表示と一致しません。編集前に「エンコード付きで再度開く」を実行してください。`;
+export function createEncodingWarningMessage(encoding: DetectedEncoding, translator: Translator = createTranslator('en')): string {
+  return translator.t('encodingWarning', { encoding });
 }
 
-export const crSaveWarningMessage = 'このファイルは CR 単独改行です。保存すると改行コードが LF または CRLF に変わります。';
+export function createCrSaveWarningMessage(translator: Translator = createTranslator('en')): string {
+  return translator.t('crSaveWarning');
+}

@@ -6,6 +6,7 @@ import {
   normalizeRange,
   isCellSelected,
 } from './selection';
+import { handleKeyNavigation } from './keymap';
 
 describe('Selection Model Pure Function Tests', () => {
   it('selectCell が指定セルの単一選択範囲を正しく作成すること', () => {
@@ -20,8 +21,10 @@ describe('Selection Model Pure Function Tests', () => {
     const init = createInitialSelection(1, 1);
     const expanded = expandSelection(init, 4, 3);
 
-    expect(expanded.focusRow).toBe(1);
-    expect(expanded.focusCol).toBe(1);
+    expect(expanded.anchorRow).toBe(1);
+    expect(expanded.anchorCol).toBe(1);
+    expect(expanded.focusRow).toBe(4);
+    expect(expanded.focusCol).toBe(3);
     expect(expanded.ranges[0]).toEqual({ startRow: 1, startCol: 1, endRow: 4, endCol: 3 });
   });
 
@@ -39,5 +42,24 @@ describe('Selection Model Pure Function Tests', () => {
     expect(isCellSelected(expanded, 3, 3)).toBe(true);
     expect(isCellSelected(expanded, 0, 0)).toBe(false);
     expect(isCellSelected(expanded, 4, 2)).toBe(false);
+  });
+
+  it('CSV-SEL-011: Shift+ArrowDown を3回続けるとアンカーから4行を選択すること', () => {
+    let selection = createInitialSelection(2, 1);
+    for (let count = 0; count < 3; count++) {
+      selection = handleKeyNavigation(selection, {
+        key: 'ArrowDown',
+        shiftKey: true,
+        ctrlKey: false,
+        metaKey: false,
+        rowCount: 10,
+        columnCount: 4,
+        visibleRowCount: 5,
+      })!;
+    }
+
+    expect(selection.focusRow).toBe(5);
+    expect(selection.focusCol).toBe(1);
+    expect(normalizeRange(selection.ranges[0])).toEqual({ startRow: 2, startCol: 1, endRow: 5, endCol: 1 });
   });
 });

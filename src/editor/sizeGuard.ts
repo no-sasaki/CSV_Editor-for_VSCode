@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
+import { createTranslator, Translator } from '../shared/i18n';
 
 export interface FileSizeCheckResult {
   allowed: boolean;
@@ -9,12 +10,12 @@ export interface FileSizeCheckResult {
 /**
  * ファイルを開く前に判定できるよう、バイト数だけを受け取る純粋なサイズ上限チェック。
  */
-export function checkFileSizeBytes(sizeBytes: number, maxSizeMb = 20): FileSizeCheckResult {
+export function checkFileSizeBytes(sizeBytes: number, maxSizeMb = 20, translator: Translator = createTranslator('en')): FileSizeCheckResult {
   const maxSizeBytes = maxSizeMb * 1024 * 1024;
   if (sizeBytes > maxSizeBytes) {
     return {
       allowed: false,
-      reason: `このファイルは ${(sizeBytes / 1024 / 1024).toFixed(1)} MB あり、本エディタの上限 ${maxSizeMb}MB を超えています。\nテキストエディタで開くか、分割してからお試しください。`,
+      reason: translator.t('fileTooLarge', { size: (sizeBytes / 1024 / 1024).toFixed(1), limit: maxSizeMb }),
     };
   }
   return { allowed: true };
@@ -23,10 +24,10 @@ export function checkFileSizeBytes(sizeBytes: number, maxSizeMb = 20): FileSizeC
 /**
  * 20MB 上限のファイルサイズチェック (limitations.md L-1)
  */
-export function checkFileSizeLimit(uri: vscode.Uri, maxSizeMb = 20): FileSizeCheckResult {
+export function checkFileSizeLimit(uri: vscode.Uri, maxSizeMb = 20, translator: Translator = createTranslator('en')): FileSizeCheckResult {
   try {
     const stat = fs.statSync(uri.fsPath);
-    return checkFileSizeBytes(stat.size, maxSizeMb);
+    return checkFileSizeBytes(stat.size, maxSizeMb, translator);
   } catch {
     // 仮想ドキュメントにはファイルサイズがないため、VS Code に読み込みを委ねる。
     return { allowed: true };

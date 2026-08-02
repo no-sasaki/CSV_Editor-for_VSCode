@@ -74,3 +74,8 @@
 判断: M4 のエンジン層完了後に判明した Webview UI の欠落は、M6 の機能として混在させず、計画書に追加された「M4 UI 層」完了条件を実装・報告上は M4-b として扱う。
 理由: 検索・置換は M4 の要件であり、UI の欠落を M6 の完了で覆い隠さないため。1件置換は現在選択中の `MatchResult` を明示的に送信して純粋な `TextEdit` を生成し、同じセル内の他の一致を変更しない。
 影響: `src/webview/ui/findReplace.ts`, `src/webview/main.ts`, `src/search/engine.ts`, `src/shared/protocol.ts`, M4 UI 層の完了確認。
+
+## 2026-08-02 M7 の i18n ロケール伝達
+判断: 拡張ホストで `vscode.env.language` を `en` / `ja` に正規化し、Webview HTML の `lang` 属性へ埋め込む。ホストと Webview は `src/shared/i18n.ts` の同じ辞書を参照する。
+理由: `ready` / `init` メッセージより前に生成される Webview パネルにも、最初の描画から正しい言語を適用できるため。未対応ロケールは既定の英語へフォールバックする。
+影響: `src/shared/i18n.ts`, `src/webview/i18n.ts`, `CsvEditorProvider`, Webview の全UI文言、拡張側の警告・通知。

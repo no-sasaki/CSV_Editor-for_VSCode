@@ -58,7 +58,7 @@ describe('Search Matcher', () => {
 
   it('CSV-REPLACE-008: 正規表現のタイムアウト（破滅的バックトラック）', () => {
     const res = matchCellsBatch(cells, { query: '(a+)+$', isRegex: true, matchCase: false, matchCell: false });
-    expect(res.error).toMatch(/タイムアウト/);
+    expect(res.error).toMatch(/timed out/);
     expect(res.matches.length).toBe(0);
   });
 });

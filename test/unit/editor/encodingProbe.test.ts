@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEncodingWarningMessage, probeEncoding } from '../../../src/editor/encodingProbe';
+import { createTranslator } from '../../../src/shared/i18n';
 
 describe('Encoding Probe (limitations.md L-2 / ADR-7)', () => {
   it('CSV-FMT-031: BOM 付き UTF-16 LE を検出し、VS Code の表示と一致すれば警告しない', () => {
@@ -15,7 +16,8 @@ describe('Encoding Probe (limitations.md L-2 / ADR-7)', () => {
 
     expect(result.encoding).toBe('CP932');
     expect(result.differsFromDocument).toBe(true);
-    expect(createEncodingWarningMessage(result.encoding)).toContain('エンコード付きで再度開く');
+    expect(createEncodingWarningMessage(result.encoding)).toContain('Reopen with Encoding');
+    expect(createEncodingWarningMessage(result.encoding, createTranslator('ja'))).toContain('エンコード付きで再度開く');
   });
 
   it('CSV-FMT-022: 生バイトが CR 単独改行であることを検出する', () => {

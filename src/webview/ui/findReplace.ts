@@ -1,4 +1,5 @@
 import { CellMatch, MatchResult, ReplaceAllProgress, ReplacePreviewResult, SearchOptions, SearchScope } from '../../shared/protocol';
+import { t } from '../i18n';
 
 interface MatchTarget {
   cell: CellMatch;
@@ -41,22 +42,22 @@ export class FindReplacePanel {
     this.panel.style.padding = '6px 8px';
     this.panel.style.background = '#252526';
 
-    this.query.placeholder = '検索';
-    this.replacement.placeholder = '置換';
-    for (const [label, value] of [['全体', 'all'], ['選択範囲', 'selection'], ['選択行', 'row'], ['選択列', 'col']] as const) {
+    this.query.placeholder = t.t('search');
+    this.replacement.placeholder = t.t('replace');
+    for (const [label, value] of [[t.t('all'), 'all'], [t.t('selection'), 'selection'], [t.t('selectedRows'), 'row'], [t.t('selectedColumns'), 'col']] as const) {
       const option = document.createElement('option');
       option.value = value;
       option.textContent = label;
       this.scope.appendChild(option);
     }
-    this.panel.append(this.query, this.replacement, this.scope, this.checkbox('大小区別', this.matchCase), this.checkbox('セル全体', this.matchCell), this.checkbox('正規表現', this.regex));
-    this.button('前へ', () => this.navigate(-1));
-    this.button('次へ', () => this.navigate(1));
-    this.button('プレビュー', () => this.requestPreview());
-    this.button('置換', () => this.replaceOne());
-    this.button('すべて置換', () => this.replaceAll());
-    this.button('キャンセル', () => this.cancel());
-    this.status.textContent = '一致なし';
+    this.panel.append(this.query, this.replacement, this.scope, this.checkbox(t.t('matchCase'), this.matchCase), this.checkbox(t.t('matchCell'), this.matchCell), this.checkbox(t.t('regularExpression'), this.regex));
+    this.button(t.t('previous'), () => this.navigate(-1));
+    this.button(t.t('next'), () => this.navigate(1));
+    this.button(t.t('preview'), () => this.requestPreview());
+    this.button(t.t('replace'), () => this.replaceOne());
+    this.button(t.t('replaceAll'), () => this.replaceAll());
+    this.button(t.t('cancel'), () => this.cancel());
+    this.status.textContent = t.t('noMatches');
     this.error.style.color = '#f48771';
     this.error.style.flexBasis = '100%';
     this.preview.style.display = 'none';
@@ -86,18 +87,18 @@ export class FindReplacePanel {
   public setPreview(searchId: string, result: ReplacePreviewResult): void {
     if (searchId !== this.activeSearchId) return;
     this.showError(result.error);
-    this.preview.textContent = result.error ? '' : `${result.totalCount} 件\n${result.previews.map((item) => `行${item.viewRowIndex + 1} 列${item.colIndex + 1}: ${item.before} → ${item.after}`).join('\n')}`;
+    this.preview.textContent = result.error ? '' : `${t.t('previewSummary', { count: result.totalCount })}\n${result.previews.map((item) => t.t('previewEntry', { row: item.viewRowIndex + 1, column: item.colIndex + 1, before: item.before, after: item.after })).join('\n')}`;
     this.preview.style.display = 'block';
   }
 
   public setProgress(searchId: string, progress: ReplaceAllProgress): void {
-    if (searchId === this.activeSearchId) this.status.textContent = `置換中: ${progress.processedRows}/${progress.totalRows} 行、${progress.matchCount} 件`;
+    if (searchId === this.activeSearchId) this.status.textContent = t.t('replaceProgress', { processed: progress.processedRows, total: progress.totalRows, matches: progress.matchCount });
   }
 
   public setDone(searchId: string, error?: string): void {
     if (searchId !== this.activeSearchId) return;
     this.showError(error);
-    if (!error) this.status.textContent = '置換が完了しました。';
+    if (!error) this.status.textContent = t.t('replaceDone');
   }
 
   private checkbox(label: string, input: HTMLInputElement): HTMLLabelElement {
@@ -122,7 +123,7 @@ export class FindReplacePanel {
   }
 
   private options(): SearchOptions {
-    return { query: this.query.value, isRegex: this.regex.checked, matchCase: this.matchCase.checked, matchCell: this.matchCell.checked };
+    return { query: this.query.value, isRegex: this.regex.checked, matchCase: this.matchCase.checked, matchCell: this.matchCell.checked, locale: t.locale };
   }
 
   private currentScope(): SearchScope {
@@ -147,7 +148,7 @@ export class FindReplacePanel {
   }
 
   private updateStatus(): void {
-    this.status.textContent = this.currentMatch < 0 ? '一致なし' : `${this.matchTargets.length}件中${this.currentMatch + 1}件目`;
+    this.status.textContent = this.currentMatch < 0 ? t.t('noMatches') : t.t('matchPosition', { total: this.matchTargets.length, current: this.currentMatch + 1 });
   }
 
   private requestPreview(): void {

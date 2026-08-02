@@ -1,4 +1,5 @@
 import { ColumnFilterMessage, InjectionPreviewChange, SortKeyMessage } from '../../shared/protocol';
+import { t } from '../i18n';
 
 export interface M6PanelActions {
   previewDelimiter: (delimiter: string) => void;
@@ -25,16 +26,16 @@ export class M6Panel {
     panel.style.background = '#333333';
 
     const delimiter = document.createElement('select');
-    for (const [label, value] of [[',', ','], ['タブ', '\t'], [';', ';'], ['|', '|']] as const) {
+    for (const [label, value] of [[',', ','], [t.t('tab'), '\t'], [';', ';'], ['|', '|']] as const) {
       const option = document.createElement('option');
       option.value = value;
-      option.textContent = `区切り: ${label}`;
+      option.textContent = t.t('delimiter', { value: label });
       delimiter.appendChild(option);
     }
     delimiter.addEventListener('change', () => this.actions.previewDelimiter(delimiter.value));
     panel.appendChild(delimiter);
 
-    for (const [label, direction] of [['昇順', 'ascending'], ['降順', 'descending']] as const) {
+    for (const [label, direction] of [[t.t('ascending'), 'ascending'], [t.t('descending'), 'descending']] as const) {
       const button = document.createElement('button');
       button.textContent = label;
       button.addEventListener('click', () => this.actions.sort([{ columnIndex: this.focusColumn, direction }]));
@@ -42,27 +43,27 @@ export class M6Panel {
     }
 
     const filterOperator = document.createElement('select');
-    for (const [label, operator] of [['完全一致', 'equals'], ['部分一致', 'contains'], ['前方一致', 'startsWith'], ['後方一致', 'endsWith'], ['正規表現', 'regex'], ['空セル', 'empty'], ['空セル以外', 'notEmpty']] as const) {
+    for (const [label, operator] of [[t.t('equals'), 'equals'], [t.t('contains'), 'contains'], [t.t('startsWith'), 'startsWith'], [t.t('endsWith'), 'endsWith'], [t.t('regularExpression'), 'regex'], [t.t('empty'), 'empty'], [t.t('notEmpty'), 'notEmpty']] as const) {
       const option = document.createElement('option');
       option.value = operator;
       option.textContent = label;
       filterOperator.appendChild(option);
     }
     const filterValue = document.createElement('input');
-    filterValue.placeholder = 'フィルター値';
+    filterValue.placeholder = t.t('filterValue');
     const applyFilter = document.createElement('button');
-    applyFilter.textContent = 'フィルター';
+    applyFilter.textContent = t.t('filter');
     applyFilter.addEventListener('click', () => this.actions.filter([{ columnIndex: this.focusColumn, operator: filterOperator.value as ColumnFilterMessage['operator'], value: filterValue.value }]));
     panel.append(filterOperator, filterValue, applyFilter);
 
     const clear = document.createElement('button');
-    clear.textContent = '並べ替え・フィルターを解除';
+    clear.textContent = t.t('clearTransforms');
     clear.addEventListener('click', () => this.actions.clearTransforms());
     const injection = document.createElement('button');
-    injection.textContent = '数式対策をプレビュー';
+    injection.textContent = t.t('previewInjection');
     injection.addEventListener('click', () => this.actions.previewInjection());
     const shortcutButton = document.createElement('button');
-    shortcutButton.textContent = 'ショートカット一覧';
+    shortcutButton.textContent = t.t('shortcuts');
     shortcutButton.addEventListener('click', () => {
       this.shortcuts.style.display = this.shortcuts.style.display === 'none' ? 'block' : 'none';
     });
@@ -77,7 +78,7 @@ export class M6Panel {
     this.shortcuts.style.display = 'none';
     this.shortcuts.style.flexBasis = '100%';
     this.shortcuts.style.whiteSpace = 'pre-wrap';
-    this.shortcuts.textContent = 'Enter/F2: 編集  Esc: 編集取消  Delete/Backspace: クリア\nCtrl/⌘+矢印: 端へ移動  Page Up/Down: 1画面移動\nTab/Shift+Tab: 次/前のセル  Alt/Option+Enter: セル内改行';
+    this.shortcuts.textContent = t.t('shortcutsDescription');
     panel.append(this.preview, this.injectionPreview, this.shortcuts);
     parent.appendChild(panel);
   }
@@ -94,14 +95,14 @@ export class M6Panel {
   public showInjectionPreview(changes: InjectionPreviewChange[]): void {
     this.injectionPreview.replaceChildren();
     const message = document.createElement('span');
-    message.textContent = changes.length === 0 ? '数式として解釈されうる値はありません。' : `${changes.length} セルを変更します。内容を確認して適用してください。`;
+    message.textContent = changes.length === 0 ? t.t('noInjectionChanges') : t.t('injectionChanges', { count: changes.length });
     this.injectionPreview.appendChild(message);
     if (changes.length > 0) {
       const list = document.createElement('div');
       list.textContent = changes.slice(0, 10).map((change) => `行${change.viewRowIndex + 1} 列${change.columnIndex + 1}: ${change.before} → ${change.after}`).join('\n');
       list.style.whiteSpace = 'pre-wrap';
       const apply = document.createElement('button');
-      apply.textContent = '確認して適用';
+      apply.textContent = t.t('applyAfterReview');
       apply.addEventListener('click', () => this.actions.applyInjection(changes));
       this.injectionPreview.append(list, apply);
     }

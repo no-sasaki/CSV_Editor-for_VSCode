@@ -1,5 +1,6 @@
 import { executeRegexBatchSafe } from './regexGuard';
 import { SearchOptions, MatchResult, CellMatch } from '../shared/protocol';
+import { createTranslator } from '../shared/i18n';
 
 export interface BatchMatchResult {
   matches: CellMatch[];
@@ -25,6 +26,7 @@ export function matchCellsBatch(
   }
 
   const { query, isRegex, matchCase, matchCell } = options;
+  const translator = createTranslator(options.locale ?? 'en');
   const resultMatches: CellMatch[] = [];
 
   if (isRegex) {
@@ -41,12 +43,12 @@ export function matchCellsBatch(
       // 構文チェック
       new RegExp(pattern, flags);
     } catch (error: unknown) {
-      const reason = error instanceof Error ? error.message : '不明なエラー';
-      return { matches: [], error: '正規表現の文法エラー: ' + reason };
+      const reason = error instanceof Error ? error.message : translator.t('unknownError');
+      return { matches: [], error: translator.t('regexSyntaxError', { reason }) };
     }
 
     const texts = cells.map(c => c.value);
-    const regexResult = executeRegexBatchSafe(pattern, flags, texts, 200);
+    const regexResult = executeRegexBatchSafe(pattern, flags, texts, 200, translator);
 
     if (regexResult.error) {
       return { matches: [], error: regexResult.error };

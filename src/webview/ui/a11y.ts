@@ -1,6 +1,7 @@
 import { SelectionState } from '../grid/selection';
 import { TableMetaPayload, RowData } from '../../shared/protocol';
 import { Table } from '../../model/Table';
+import { t } from '../i18n';
 
 export class AccessibilityManager {
   private focusElement: HTMLDivElement;
@@ -41,7 +42,7 @@ export class AccessibilityManager {
     const row = loadedRows.get(r);
     const cellVal = row && row.cells[c] ? row.cells[c].value : '';
 
-    const ariaText = `行 ${rowNumber}, 列 ${colLabel}, 値: ${cellVal}`;
+    const ariaText = t.t('ariaCell', { row: rowNumber, column: colLabel, value: cellVal });
     this.focusElement.setAttribute('aria-label', ariaText);
   }
 

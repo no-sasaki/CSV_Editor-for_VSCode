@@ -1,4 +1,5 @@
 import * as vm from 'vm';
+import { createTranslator, Translator } from '../shared/i18n';
 
 export interface BatchRegexResult {
   matches: { arrayIndex: number; matchIndex: number; matches: string[] }[];
@@ -9,7 +10,8 @@ export function executeRegexBatchSafe(
   pattern: string,
   flags: string,
   texts: string[],
-  timeoutMs = 100
+  timeoutMs = 100,
+  translator: Translator = createTranslator('en')
 ): BatchRegexResult {
   const ctx = vm.createContext({ texts, result: { matches: [] } });
   
@@ -42,9 +44,9 @@ export function executeRegexBatchSafe(
       ? (error as { code?: unknown }).code
       : undefined;
     if (code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
-      return { matches: [], error: `正規表現の処理がタイムアウト（${timeoutMs}ms）しました。パターンの見直しをお願いします。` };
+      return { matches: [], error: translator.t('regexTimeout', { timeout: timeoutMs }) };
     }
-    const reason = error instanceof Error ? error.message : '不明なエラー';
-    return { matches: [], error: '正規表現の実行エラー: ' + reason };
+    const reason = error instanceof Error ? error.message : translator.t('unknownError');
+    return { matches: [], error: translator.t('regexExecutionError', { reason }) };
   }
 }

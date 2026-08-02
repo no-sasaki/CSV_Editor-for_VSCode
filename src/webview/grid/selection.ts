@@ -6,6 +6,9 @@ export interface CellRange {
 }
 
 export interface SelectionState {
+  /** Shift 操作開始位置。範囲の端ではなく固定する。 */
+  anchorRow: number;
+  anchorCol: number;
   focusRow: number;
   focusCol: number;
   ranges: CellRange[];
@@ -28,6 +31,8 @@ export function normalizeRange(range: CellRange): CellRange {
  */
 export function createInitialSelection(row = 0, col = 0): SelectionState {
   return {
+    anchorRow: row,
+    anchorCol: col,
     focusRow: row,
     focusCol: col,
     ranges: [{ startRow: row, startCol: col, endRow: row, endCol: col }],
@@ -39,6 +44,8 @@ export function createInitialSelection(row = 0, col = 0): SelectionState {
  */
 export function selectCell(row: number, col: number): SelectionState {
   return {
+    anchorRow: row,
+    anchorCol: col,
     focusRow: row,
     focusCol: col,
     ranges: [{ startRow: row, startCol: col, endRow: row, endCol: col }],
@@ -46,22 +53,17 @@ export function selectCell(row: number, col: number): SelectionState {
 }
 
 /**
- * 選択範囲を Anchor (focus) から Target (row, col) へ拡大・更新する
+ * Shift 選択ではアンカーを固定し、フォーカスだけを移動する。
  */
 export function expandSelection(state: SelectionState, targetRow: number, targetCol: number): SelectionState {
-  const currentRange = state.ranges[0] ?? {
-    startRow: state.focusRow,
-    startCol: state.focusCol,
-    endRow: state.focusRow,
-    endCol: state.focusCol,
-  };
-
   return {
     ...state,
+    focusRow: targetRow,
+    focusCol: targetCol,
     ranges: [
       {
-        startRow: currentRange.startRow,
-        startCol: currentRange.startCol,
+        startRow: state.anchorRow,
+        startCol: state.anchorCol,
         endRow: targetRow,
         endCol: targetCol,
       },

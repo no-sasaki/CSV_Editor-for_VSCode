@@ -1,5 +1,6 @@
 import { Dialect } from '../csv/dialect';
 import { Diagnostic } from '../csv/diagnostics';
+import { Locale } from './i18n';
 
 export interface GridConfig {
   defaultRowHeight: number;
@@ -53,6 +54,7 @@ export interface SearchOptions {
   isRegex: boolean;
   matchCase: boolean;
   matchCell: boolean;
+  locale?: Locale;
 }
 
 export interface MatchResult {

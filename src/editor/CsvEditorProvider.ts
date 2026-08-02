@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { checkFileSizeLimit, parseIfAllowed } from './sizeGuard';
-import { createEncodingWarningMessage, crSaveWarningMessage, probeFileEncoding } from './encodingProbe';
+import { createCrSaveWarningMessage, createEncodingWarningMessage, probeFileEncoding } from './encodingProbe';
 import { SafeLogger } from './safeLogger';
 import { parseCsv, ParseResult } from '../csv/parser';
 import { applyContentChanges } from '../model/reparse';
@@ -21,6 +21,7 @@ import { executeSearchAllAsync, getReplacePreviewAsync, generateReplaceAllEditsA
 import { createFilteredViewOrder, ColumnFilter } from '../model/filter';
 import { createInjectionEdits, createInjectionPreview } from '../model/injectionProtection';
 import { createSortedViewOrder, SortKey } from '../model/sort';
+import { createTranslator, resolveLocale } from '../shared/i18n';
 
 export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
   public static readonly viewType = 'csv-editor.csvEditor';
@@ -49,10 +50,11 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
     webviewPanel: vscode.WebviewPanel,
     _token: vscode.CancellationToken
   ): Promise<void> {
-    const sizeCheck = checkFileSizeLimit(document.uri);
+    const translator = createTranslator(resolveLocale(vscode.env.language));
+    const sizeCheck = checkFileSizeLimit(document.uri, 20, translator);
     const initialParseResult = parseIfAllowed(sizeCheck, () => parseCsv(document.getText()));
     if (!initialParseResult) {
-      vscode.window.showErrorMessage(sizeCheck.reason || 'ファイルを開けません');
+      vscode.window.showErrorMessage(sizeCheck.reason || translator.t('fileOpenFailed'));
       return;
     }
 
@@ -60,7 +62,7 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       enableScripts: true,
     };
 
-    webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
+    webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview, translator.locale);
 
     let currentParseResult: ParseResult = initialParseResult;
     let currentTable = new Table(currentParseResult);
@@ -89,7 +91,7 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       if (fileProbe?.differsFromDocument) {
         webviewPanel.webview.postMessage({
           type: 'encodingWarning',
-          message: createEncodingWarningMessage(fileProbe.encoding),
+          message: createEncodingWarningMessage(fileProbe.encoding, translator),
         } satisfies HostToWebviewMessage);
       }
     };
@@ -148,7 +150,7 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
     const willSaveSubscription = vscode.workspace.onWillSaveTextDocument((event) => {
       if (event.document.uri.toString() !== document.uri.toString() || fileProbe?.lineEnding !== 'cr') return;
       // VS Code の TextDocument は CR 単独を保持できないため、保存の前に変換を必ず知らせる。
-      event.waitUntil(vscode.window.showWarningMessage(crSaveWarningMessage).then(() => [] as vscode.TextEdit[]));
+      event.waitUntil(vscode.window.showWarningMessage(createCrSaveWarningMessage(translator)).then(() => [] as vscode.TextEdit[]));
     });
 
     webviewPanel.onDidDispose(() => {
@@ -167,11 +169,11 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
         const applied = await vscode.workspace.applyEdit(workspaceEdit);
         if (!applied) {
           this.logger.error({ category: 'workspace-edit-apply' });
-          vscode.window.showErrorMessage('編集を適用できませんでした。変更は保存されていません。');
+          vscode.window.showErrorMessage(translator.t('editApplyFailed'));
         }
       } catch (error: unknown) {
         this.logger.error({ category: 'workspace-edit-apply', error });
-        vscode.window.showErrorMessage('編集を適用できませんでした。変更は保存されていません。');
+        vscode.window.showErrorMessage(translator.t('editApplyFailed'));
       }
     };
 
@@ -295,7 +297,7 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
           break;
         }
         case 'reopenWithEncoding':
-          await vscode.commands.executeCommand('workbench.action.editor.reopenWithEncoding');
+          await vscode.commands.executeCommand('workbench.action.editor.changeEncoding');
           break;
         case 'sortView':
           sortKeys = message.keys;
@@ -332,7 +334,7 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
     });
   }
 
-  private getHtmlForWebview(webview: vscode.Webview): string {
+  private getHtmlForWebview(webview: vscode.Webview, locale: 'en' | 'ja'): string {
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview.js')
     );
@@ -341,7 +343,7 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
 
     return /* html */ `
       <!DOCTYPE html>
-      <html lang="ja">
+      <html lang="${locale}">
       <head>
         <meta charset="UTF-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">

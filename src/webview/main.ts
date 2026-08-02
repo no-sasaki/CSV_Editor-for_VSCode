@@ -10,6 +10,7 @@ import { CellEditor } from './ui/cellEditor';
 import { ContextMenu } from './ui/contextMenu';
 import { M6Panel } from './ui/m6Panel';
 import { FindReplacePanel } from './ui/findReplace';
+import { t } from './i18n';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewToHostMessage): void;
@@ -81,7 +82,7 @@ encodingWarningBar.style.fontSize = '12px';
 const encodingWarningText = document.createElement('span');
 encodingWarningText.style.flex = '1';
 const reopenWithEncodingButton = document.createElement('button');
-reopenWithEncodingButton.textContent = 'エンコード付きで再度開く';
+reopenWithEncodingButton.textContent = t.t('reopenWithEncoding');
 reopenWithEncodingButton.addEventListener('click', () => {
   vscode.postMessage({ type: 'reopenWithEncoding' });
 });
@@ -240,7 +241,8 @@ function startEditingCurrentCell(selectAll: boolean, initialValue?: string) {
   const cellValue = rowData && col < rowData.cells.length ? rowData.cells[col].value : '';
 
   const colOffsets = calculateColumnOffsets(tableMeta.totalCols, layoutConfig);
-  const x = colOffsets[col] - scrollLeft + layoutConfig.rowHeaderWidth;
+  // calculateColumnOffsets は行ヘッダー幅を含む canvasContainer 座標を返す。
+  const x = colOffsets[col] - scrollLeft;
   const y = row * layoutConfig.rowHeight - scrollTop + layoutConfig.headerHeight;
   const width = layoutConfig.colWidths[col] ?? layoutConfig.defaultColWidth;
   const height = layoutConfig.rowHeight;
@@ -405,19 +407,19 @@ canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
     // 行ヘッダー上の右クリック
     if (isRowHeader && !isColHeader) {
       items.push({
-        label: '行を上に挿入',
+        label: t.t('insertRowAbove'),
         action: () => vscode.postMessage({ type: 'insertRows', params: { viewRowIndex: hit.row, position: 'above', count: 1 } })
       });
-      items.push({ label: '行をコピー', action: () => { void copySelectionToClipboard(); } });
-      items.push({ label: '行を切り取り', action: () => { void cutSelectionToClipboard(); } });
-      items.push({ label: '行を上へ移動', action: () => vscode.postMessage({ type: 'moveRows', params: { viewRowIndices: [hit.row], targetViewRowIndex: Math.max(0, hit.row - 1) } }) });
-      items.push({ label: '行高を自動調整', action: () => { layoutConfig.rowHeights[hit.row] = layoutConfig.rowHeight; saveConfig(); render(); } });
+      items.push({ label: t.t('copyRow'), action: () => { void copySelectionToClipboard(); } });
+      items.push({ label: t.t('cutRow'), action: () => { void cutSelectionToClipboard(); } });
+      items.push({ label: t.t('moveRowUp'), action: () => vscode.postMessage({ type: 'moveRows', params: { viewRowIndices: [hit.row], targetViewRowIndex: Math.max(0, hit.row - 1) } }) });
+      items.push({ label: t.t('autoFitRow'), action: () => { layoutConfig.rowHeights[hit.row] = layoutConfig.rowHeight; saveConfig(); render(); } });
       items.push({
-        label: '行を下に挿入',
+        label: t.t('insertRowBelow'),
         action: () => vscode.postMessage({ type: 'insertRows', params: { viewRowIndex: hit.row, position: 'below', count: 1 } })
       });
       items.push({
-        label: '行を削除',
+        label: t.t('deleteRow'),
         action: () => {
           // 選択範囲に含まれる行をすべて削除
           const rowsToDelete = new Set<number>();
@@ -427,28 +429,28 @@ canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
           vscode.postMessage({ type: 'deleteRows', params: { viewRowIndices: Array.from(rowsToDelete) } });
         }
       });
-      items.push({ label: '列をコピー', action: () => { void copySelectionToClipboard(); } });
-      items.push({ label: '列を切り取り', action: () => { void cutSelectionToClipboard(); } });
-      items.push({ label: '列幅を自動調整', action: () => { layoutConfig.colWidths[hit.col] = autoFitColumnWidth(hit.col, Array.from(loadedRows.values()), offscreenCtx); saveConfig(); render(); } });
-      items.push({ label: '昇順に並べ替え', action: () => vscode.postMessage({ type: 'sortView', keys: [{ columnIndex: hit.col, direction: 'ascending' }] }) });
-      items.push({ label: '降順に並べ替え', action: () => vscode.postMessage({ type: 'sortView', keys: [{ columnIndex: hit.col, direction: 'descending' }] }) });
-      items.push({ label: 'フィルター（空セル以外）', action: () => vscode.postMessage({ type: 'filterView', filters: [{ columnIndex: hit.col, operator: 'notEmpty' }] }) });
+      items.push({ label: t.t('copyColumn'), action: () => { void copySelectionToClipboard(); } });
+      items.push({ label: t.t('cutColumn'), action: () => { void cutSelectionToClipboard(); } });
+      items.push({ label: t.t('autoFitColumn'), action: () => { layoutConfig.colWidths[hit.col] = autoFitColumnWidth(hit.col, Array.from(loadedRows.values()), offscreenCtx); saveConfig(); render(); } });
+      items.push({ label: t.t('sortAscending'), action: () => vscode.postMessage({ type: 'sortView', keys: [{ columnIndex: hit.col, direction: 'ascending' }] }) });
+      items.push({ label: t.t('sortDescending'), action: () => vscode.postMessage({ type: 'sortView', keys: [{ columnIndex: hit.col, direction: 'descending' }] }) });
+      items.push({ label: t.t('filterNotEmpty'), action: () => vscode.postMessage({ type: 'filterView', filters: [{ columnIndex: hit.col, operator: 'notEmpty' }] }) });
     } else if (isColHeader && !isRowHeader) {
       items.push({
-        label: '列を左に挿入',
+        label: t.t('insertColumnLeft'),
         action: () => vscode.postMessage({ type: 'insertCols', params: { colIndex: hit.col, position: 'left', count: 1 } })
       });
-      items.push({ label: 'コピー', action: () => { void copySelectionToClipboard(); } });
-      items.push({ label: '切り取り', action: () => { void cutSelectionToClipboard(); } });
-      items.push({ label: '貼り付け', action: () => { void pasteFromClipboard(); } });
-      items.push({ label: '検索', action: () => findReplacePanel.open(false) });
-      items.push({ label: '置換', action: () => findReplacePanel.open(true) });
+      items.push({ label: t.t('copy'), action: () => { void copySelectionToClipboard(); } });
+      items.push({ label: t.t('cut'), action: () => { void cutSelectionToClipboard(); } });
+      items.push({ label: t.t('paste'), action: () => { void pasteFromClipboard(); } });
+      items.push({ label: t.t('search'), action: () => findReplacePanel.open(false) });
+      items.push({ label: t.t('replace'), action: () => findReplacePanel.open(true) });
       items.push({
-        label: '列を右に挿入',
+        label: t.t('insertColumnRight'),
         action: () => vscode.postMessage({ type: 'insertCols', params: { colIndex: hit.col, position: 'right', count: 1 } })
       });
       items.push({
-        label: '列を削除',
+        label: t.t('deleteColumn'),
         action: () => {
           const colsToDelete = new Set<number>();
           for (const range of selection.ranges) {
@@ -460,17 +462,17 @@ canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
       // ユーザー指摘2: moveCols の右移動には薄いラッパとして + 2 を渡す必要がある。
       // (ここでは簡単にメニューだけ追加しておく。実際はドラッグなどから呼ばれる)
       items.push({
-        label: '列を左へ移動',
+        label: t.t('moveColumnLeft'),
         action: () => vscode.postMessage({ type: 'moveCols', params: { colIndices: [hit.col], targetColIndex: hit.col - 1 } })
       });
       items.push({
-        label: '列を右へ移動',
+        label: t.t('moveColumnRight'),
         action: () => vscode.postMessage({ type: 'moveCols', params: { colIndices: [hit.col], targetColIndex: hit.col + 2 } })
       });
     } else {
       // 通常セルのコンテキストメニュー
       items.push({
-        label: 'セルをクリア',
+        label: t.t('clearCells'),
         action: () => {
           const clearParams = [];
           for (const range of selection.ranges) {
@@ -483,8 +485,8 @@ canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
           vscode.postMessage({ type: 'clearCells', params: clearParams });
         }
       });
-      items.push({ label: '検索', action: () => findReplacePanel.open(false) });
-      items.push({ label: '置換', action: () => findReplacePanel.open(true) });
+      items.push({ label: t.t('search'), action: () => findReplacePanel.open(false) });
+      items.push({ label: t.t('replace'), action: () => findReplacePanel.open(true) });
     }
 
     if (items.length > 0) {
@@ -514,7 +516,9 @@ window.addEventListener('mouseup', () => {
 });
 
 window.addEventListener('keydown', (e: KeyboardEvent) => {
-  if (!tableMeta || cellEditor.active) return;
+  const target = e.target;
+  if (target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable)) return;
+  if (!tableMeta || cellEditor.isEditing()) return;
 
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
     e.preventDefault();

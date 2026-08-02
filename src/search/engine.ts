@@ -4,6 +4,7 @@ import { SearchScope, SearchOptions, CellMatch, MatchResult, ReplacePreviewResul
 import { PureTextEdit } from '../model/operations/types';
 import { serializeCell } from '../csv/serializer';
 import { getAbsoluteCellStart, getAbsoluteCellEnd } from '../csv/offsets';
+import { createTranslator } from '../shared/i18n';
 
 // キャンセルトークンの簡単な実装
 export class CancellationToken {
@@ -154,7 +155,7 @@ export function generateReplaceOneEdit(
 ): { edit?: PureTextEdit; error?: string } {
   const row = table.getRow(target.viewRowIndex);
   const cell = row?.cells[target.colIndex];
-  if (!row || !cell) return { error: '置換対象のセルが見つかりません。' };
+  if (!row || !cell) return { error: createTranslator(options.locale ?? 'en').t('replaceTargetMissing') };
 
   const replacement = computeReplacement(
     cell.value,
