@@ -16,15 +16,15 @@ describe('Acceptance Test AC-004: 複数列移動', () => {
     
     expect(edits.length).toBeGreaterThan(0);
     
-    // 結果: B,C,D が挿入されるテキストが含まれていること
-    const insertEdit = edits.find(e => e.startOffset === 0 && e.endOffset === 0);
-    expect(insertEdit).toBeDefined();
+    // Edit を適用して結果を確認する
+    let resultText = text;
+    // 降順にソートして適用 (後ろから適用すればオフセットがずれない)
+    const sortedEdits = [...edits].sort((a, b) => b.startOffset - a.startOffset);
+    for (const edit of sortedEdits) {
+      resultText = resultText.substring(0, edit.startOffset) + edit.newText + resultText.substring(edit.endOffset);
+    }
     
-    // B,C,D と末尾の区切り文字が含まれるので "B,C,D," となる
-    expect(insertEdit?.newText).toBe('B,C,D,');
-    
-    // 削除Editとして、各元の位置が空文字で置換されていること
-    const deleteEdits = edits.filter(e => e.newText === '');
-    expect(deleteEdits.length).toBe(2); // 2行 x (隣接3列がマージされて1つの削除になる)
+    // 結果: B,C,D が A の前に移動して "B,C,D,A,E" になること
+    expect(resultText).toBe('B,C,D,A,E\n2,3,4,1,5\n');
   });
 });

@@ -1,5 +1,5 @@
 import { Table } from '../Table';
-import { PureTextEdit, Operation } from './types';
+import { PureTextEdit, TextSourcingOperation } from './types';
 
 export interface MoveRowsParams {
   /** 移動する連続行の表示インデックス (昇順) */
@@ -8,7 +8,7 @@ export interface MoveRowsParams {
   targetViewRowIndex: number;
 }
 
-export const moveRows: Operation<MoveRowsParams> = (table, params, getOriginalText) => {
+export const moveRows: TextSourcingOperation<MoveRowsParams> = (table, params, getOriginalText) => {
   const edits: PureTextEdit[] = [];
   const { viewRowIndices, targetViewRowIndex } = params;
 
@@ -34,7 +34,7 @@ export const moveRows: Operation<MoveRowsParams> = (table, params, getOriginalTe
     const row = table.getRow(viewIndex);
     if (!row) continue;
     
-    textToInsert += getOriginalText!(row.start, row.end);
+    textToInsert += getOriginalText(row.start, row.end);
     
     // 削除 Edit
     edits.push({

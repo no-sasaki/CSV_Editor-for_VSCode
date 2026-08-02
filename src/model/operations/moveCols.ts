@@ -1,5 +1,5 @@
 import { Table } from '../Table';
-import { PureTextEdit, Operation } from './types';
+import { PureTextEdit, TextSourcingOperation } from './types';
 import { getAbsoluteCellStart, getAbsoluteCellEnd } from '../../csv/offsets';
 
 export interface MoveColsParams {
@@ -7,7 +7,7 @@ export interface MoveColsParams {
   targetColIndex: number;
 }
 
-export const moveCols: Operation<MoveColsParams> = (table, params, getOriginalText) => {
+export const moveCols: TextSourcingOperation<MoveColsParams> = (table, params, getOriginalText) => {
   const edits: PureTextEdit[] = [];
   const { targetColIndex } = params;
   const colIndices = Array.from(new Set(params.colIndices)).sort((a, b) => a - b);
@@ -36,7 +36,7 @@ export const moveCols: Operation<MoveColsParams> = (table, params, getOriginalTe
       let startOffset = getAbsoluteCellStart(row, cell);
       let endOffset = getAbsoluteCellEnd(row, cell);
 
-      cellsTextToInsert += getOriginalText!(startOffset, endOffset) + delimiter;
+      cellsTextToInsert += getOriginalText(startOffset, endOffset) + delimiter;
 
       // 削除対象のオフセット計算
       if (colIndex > 0) {
