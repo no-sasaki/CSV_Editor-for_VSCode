@@ -39,8 +39,13 @@ suite('CSV Editor E2E File Size Measurement Test Suite', () => {
     ensureCSVFile(path.join(scratchDir, 'test_80MB.csv'), 80 * 1024 * 1024);
   });
 
-  test('Extension Registration', () => {
-    assert.ok(true);
+  test('Extension Registration', async () => {
+    const ext = vscode.extensions.getExtension('popos.csv-editor');
+    assert.ok(ext !== undefined, 'CSV Editor extension should be registered in VS Code environment');
+    if (ext && !ext.isActive) {
+      await ext.activate();
+    }
+    assert.strictEqual(ext?.isActive, true, 'CSV Editor extension should be active');
   });
 
   test('Open 20MB CSV in VS Code TextDocument (M0 Measurement)', async () => {
