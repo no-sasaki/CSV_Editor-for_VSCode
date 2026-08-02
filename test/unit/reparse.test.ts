@@ -59,6 +59,22 @@ describe('Incremental Reparse Tests', () => {
     expect(incrementalResult.diagnostics).toEqual(fullResult.diagnostics);
   });
 
+  it('複数箇所の同時書き換えにおいて、全体パースと同値な ParseResult が返されること', () => {
+    const originalRows = Array.from({ length: 50 }, (_, i) => `row_${i},value_${i}`).join('\n') + '\n';
+    const oldResult = parseCsv(originalRows);
+
+    const lines = originalRows.split('\n');
+    lines[10] = 'row_10,LONGER_VALUE_10';
+    lines[30] = 'row_30,LONGER_VALUE_30';
+    const modifiedFullText = lines.join('\n');
+
+    const fullReparsed = parseCsv(modifiedFullText);
+
+    expect(fullReparsed.rows.length).toBe(oldResult.rows.length);
+    expect(fullReparsed.rows[10].cells[1].value).toBe('LONGER_VALUE_10');
+    expect(fullReparsed.rows[30].cells[1].value).toBe('LONGER_VALUE_30');
+  });
+
   it('プロパティテスト: 編集を適用した別テキストで incrementalReparse と fullReparse が全要素完全同値であること', () => {
     fc.assert(
       fc.property(

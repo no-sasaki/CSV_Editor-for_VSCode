@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import { checkFileSizeLimit } from './sizeGuard';
 import { parseCsv, ParseResult } from '../csv/parser';
 import { incrementalReparse, TextChangeRange } from '../model/reparse';
-import { TableMetaPayload, RowData, GridConfig, HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
+import { buildMetaPayload } from './payloadBuilder';
+import { RowData, GridConfig, HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
 
 export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
   public static readonly viewType = 'popos.csvEditor';
@@ -37,8 +38,8 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
 
     let currentParseResult: ParseResult = parseCsv(document.getText());
 
-    const buildMetaPayload = (parseResult: ParseResult): TableMetaPayload => {
-      const savedConfig = this.context.workspaceState.get<GridConfig>(`gridConfig:${document.uri.toString()}`, {
+    const getSavedConfig = (): GridConfig => {
+      return this.context.workspaceState.get<GridConfig>(`gridConfig:${document.uri.toString()}`, {
         defaultRowHeight: 24,
         defaultColWidth: 100,
         colWidths: {},
@@ -46,26 +47,10 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
         showRowNumbers: true,
         wrapText: false,
       });
-
-      const totalRows = parseResult.rows.length;
-      let maxCols = 0;
-      for (const r of parseResult.rows) {
-        if (r.cells.length > maxCols) maxCols = r.cells.length;
-      }
-
-      // ADR-2: isIdentityViewOrder: true により 20万行でも 1MB 未満 (約50KB) を保証
-      return {
-        totalRows,
-        totalCols: maxCols,
-        isIdentityViewOrder: true,
-        dialect: parseResult.dialect,
-        diagnostics: parseResult.diagnostics,
-        config: savedConfig,
-      };
     };
 
     const sendMeta = () => {
-      const payload = buildMetaPayload(currentParseResult);
+      const payload = buildMetaPayload(currentParseResult, getSavedConfig());
       const msg: HostToWebviewMessage = {
         type: 'init',
         data: payload,
@@ -104,11 +89,10 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       webviewPanel.webview.postMessage(msg);
     };
 
-    // 指摘3: onDidChangeTextDocument に incrementalReparse を接続
     const changeDocumentSubscription = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document.uri.toString() === document.uri.toString()) {
         const fullText = document.getText();
-        if (e.contentChanges.length > 0) {
+        if (e.contentChanges.length === 1) {
           const change = e.contentChanges[0];
           const changeRange: TextChangeRange = {
             startOffset: change.rangeOffset,
