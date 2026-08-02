@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
-import { checkFileSizeLimit } from './sizeGuard';
+import { checkFileSizeLimit, parseIfAllowed } from './sizeGuard';
+import { createEncodingWarningMessage, crSaveWarningMessage, probeFileEncoding } from './encodingProbe';
+import { SafeLogger } from './safeLogger';
 import { parseCsv, ParseResult } from '../csv/parser';
 import { applyContentChanges } from '../model/reparse';
 import { buildMetaPayload } from './payloadBuilder';
@@ -18,7 +20,7 @@ import { paste } from '../model/operations/paste';
 import { executeSearchAllAsync, getReplacePreviewAsync, generateReplaceAllEditsAsync, CancellationToken } from '../search/engine';
 
 export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
-  public static readonly viewType = 'popos.csvEditor';
+  public static readonly viewType = 'csv-editor.csvEditor';
 
   public static register(context: vscode.ExtensionContext): vscode.Disposable {
     const provider = new CsvEditorProvider(context);
@@ -31,7 +33,13 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
 
   private searchCancellationTokens = new Map<string, CancellationToken>();
 
-  constructor(private readonly context: vscode.ExtensionContext) {}
+  private readonly logger: SafeLogger;
+
+  constructor(private readonly context: vscode.ExtensionContext) {
+    const output = vscode.window.createOutputChannel('CSV Editor');
+    context.subscriptions.push(output);
+    this.logger = new SafeLogger(output);
+  }
 
   public async resolveCustomTextEditor(
     document: vscode.TextDocument,
@@ -39,7 +47,8 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
     _token: vscode.CancellationToken
   ): Promise<void> {
     const sizeCheck = checkFileSizeLimit(document.uri);
-    if (!sizeCheck.allowed) {
+    const initialParseResult = parseIfAllowed(sizeCheck, () => parseCsv(document.getText()));
+    if (!initialParseResult) {
       vscode.window.showErrorMessage(sizeCheck.reason || 'ファイルを開けません');
       return;
     }
@@ -50,7 +59,8 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
 
     webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
 
-    let currentParseResult: ParseResult = parseCsv(document.getText());
+    let currentParseResult: ParseResult = initialParseResult;
+    const fileProbe = probeFileEncoding(document.uri, document.getText());
 
     const getSavedConfig = (): GridConfig => {
       return this.context.workspaceState.get<GridConfig>(`gridConfig:${document.uri.toString()}`, {
@@ -70,6 +80,12 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
         data: payload,
       };
       webviewPanel.webview.postMessage(msg);
+      if (fileProbe?.differsFromDocument) {
+        webviewPanel.webview.postMessage({
+          type: 'encodingWarning',
+          message: createEncodingWarningMessage(fileProbe.encoding),
+        } satisfies HostToWebviewMessage);
+      }
     };
 
     const sendRowsData = (startRow: number, endRow: number) => {
@@ -115,6 +131,16 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       changeDocumentSubscription.dispose();
     });
 
+    const willSaveSubscription = vscode.workspace.onWillSaveTextDocument((event) => {
+      if (event.document.uri.toString() !== document.uri.toString() || fileProbe?.lineEnding !== 'cr') return;
+      // VS Code の TextDocument は CR 単独を保持できないため、保存の前に変換を必ず知らせる。
+      event.waitUntil(vscode.window.showWarningMessage(crSaveWarningMessage).then(() => [] as vscode.TextEdit[]));
+    });
+
+    webviewPanel.onDidDispose(() => {
+      willSaveSubscription.dispose();
+    });
+
     const applyPureEdits = async (edits: PureTextEdit[]) => {
       if (edits.length === 0) return;
       const workspaceEdit = new vscode.WorkspaceEdit();
@@ -123,11 +149,16 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
         const endPos = document.positionAt(edit.endOffset);
         workspaceEdit.replace(document.uri, new vscode.Range(startPos, endPos), edit.newText);
       }
-      await vscode.workspace.applyEdit(workspaceEdit);
-    };
-
-    const getOriginalText = (start: number, end: number) => {
-      return document.getText().substring(start, end);
+      try {
+        const applied = await vscode.workspace.applyEdit(workspaceEdit);
+        if (!applied) {
+          this.logger.error({ category: 'workspace-edit-apply' });
+          vscode.window.showErrorMessage('編集を適用できませんでした。変更は保存されていません。');
+        }
+      } catch (error: unknown) {
+        this.logger.error({ category: 'workspace-edit-apply', error });
+        vscode.window.showErrorMessage('編集を適用できませんでした。変更は保存されていません。');
+      }
     };
 
     webviewPanel.webview.onDidReceiveMessage(async (message: WebviewToHostMessage) => {
@@ -202,11 +233,14 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
           this.searchCancellationTokens.set(message.searchId, token);
           
           let lastProgressTime = 0;
+          let sentFinalProgress = false;
           const res = await generateReplaceAllEditsAsync(new Table(currentParseResult), message.scope, message.options, message.replaceText, (prog) => {
             const now = Date.now();
-            if (now - lastProgressTime > 100) { // 100msごとに進捗送信
+            const isFinalProgress = prog.processedRows >= prog.totalRows - 1;
+            if (now - lastProgressTime > 100 || isFinalProgress) { // 最終値は短時間の操作でも必ず通知する
               webviewPanel.webview.postMessage({ type: 'replaceProgress', searchId: message.searchId, progress: prog });
               lastProgressTime = now;
+              sentFinalProgress = isFinalProgress;
             }
           }, token);
           
@@ -214,6 +248,13 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
             if (res.error) {
               webviewPanel.webview.postMessage({ type: 'replaceDone', searchId: message.searchId, error: res.error });
             } else {
+              if (!sentFinalProgress) {
+                webviewPanel.webview.postMessage({
+                  type: 'replaceProgress',
+                  searchId: message.searchId,
+                  progress: { processedRows: currentParseResult.rows.length, totalRows: currentParseResult.rows.length, matchCount: res.edits.length },
+                });
+              }
               await applyPureEdits(res.edits);
               webviewPanel.webview.postMessage({ type: 'replaceDone', searchId: message.searchId });
             }
@@ -229,6 +270,9 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
           }
           break;
         }
+        case 'reopenWithEncoding':
+          await vscode.commands.executeCommand('workbench.action.editor.reopenWithEncoding');
+          break;
       }
     });
   }

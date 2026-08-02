@@ -91,7 +91,8 @@ export type HostToWebviewMessage =
   | { type: 'searchResult'; searchId: string; matches: CellMatch[]; error?: string }
   | { type: 'replacePreview'; searchId: string; preview: ReplacePreviewResult }
   | { type: 'replaceProgress'; searchId: string; progress: ReplaceAllProgress }
-  | { type: 'replaceDone'; searchId: string; error?: string };
+  | { type: 'replaceDone'; searchId: string; error?: string }
+  | { type: 'encodingWarning'; message: string };
 
 export type WebviewToHostMessage =
   | { type: 'ready' }
@@ -110,4 +111,5 @@ export type WebviewToHostMessage =
   | { type: 'searchAll'; searchId: string; scope: SearchScope; options: SearchOptions }
   | { type: 'getReplacePreview'; searchId: string; scope: SearchScope; options: SearchOptions; replaceText: string }
   | { type: 'replaceAll'; searchId: string; scope: SearchScope; options: SearchOptions; replaceText: string }
-  | { type: 'cancelSearch'; searchId: string };
+  | { type: 'cancelSearch'; searchId: string }
+  | { type: 'reopenWithEncoding' };

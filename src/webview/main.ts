@@ -66,6 +66,25 @@ formulaBarDiv.appendChild(nameBox);
 formulaBarDiv.appendChild(valueBox);
 container.appendChild(formulaBarDiv);
 
+const encodingWarningBar = document.createElement('div');
+encodingWarningBar.style.display = 'none';
+encodingWarningBar.style.alignItems = 'center';
+encodingWarningBar.style.gap = '8px';
+encodingWarningBar.style.padding = '5px 8px';
+encodingWarningBar.style.backgroundColor = '#5a3d00';
+encodingWarningBar.style.color = '#ffffff';
+encodingWarningBar.style.fontSize = '12px';
+
+const encodingWarningText = document.createElement('span');
+encodingWarningText.style.flex = '1';
+const reopenWithEncodingButton = document.createElement('button');
+reopenWithEncodingButton.textContent = 'エンコード付きで再度開く';
+reopenWithEncodingButton.addEventListener('click', () => {
+  vscode.postMessage({ type: 'reopenWithEncoding' });
+});
+encodingWarningBar.append(encodingWarningText, reopenWithEncodingButton);
+container.appendChild(encodingWarningBar);
+
 const canvasContainer = document.createElement('div');
 canvasContainer.style.flex = '1';
 canvasContainer.style.position = 'relative';
@@ -514,6 +533,11 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
       layoutConfig.colWidths = msg.config.colWidths ?? layoutConfig.colWidths;
       layoutConfig.wrapText = msg.config.wrapText ?? layoutConfig.wrapText;
       render();
+      break;
+    case 'encodingWarning':
+      // セル値を HTML として解釈しないため、案内文も textContent 経由で表示する。
+      encodingWarningText.textContent = msg.message;
+      encodingWarningBar.style.display = 'flex';
       break;
   }
 });

@@ -60,3 +60,7 @@
   - `worker_threads` を毎回起動するのはオーバーヘッドが大きいが、`vm.runInContext` であれば同期的にタイムアウト付きで安全に評価でき、かつテキストを配列として渡して一括評価することでパフォーマンス低下を数msレベルに抑え込めるため。
 影響: `src/search/regexGuard.ts`, `src/search/matcher.ts`, CSV-REPLACE-008
 
+## 2026-08-02 M5 の文字コード・CR 改行の警告経路
+判断: ADR-7 に従い、文字コードは生バイトを BOM → 厳密 UTF-8 → CP932 の順で推定し、VS Code が渡すデコード済み本文と正規化比較して差異がある場合だけ Webview の警告バーを表示する。警告バーの操作は VS Code 標準の `workbench.action.editor.reopenWithEncoding` を起動する。CR 単独改行は生バイトから記録し、`onWillSaveTextDocument` の `waitUntil` 内で保存前の警告を表示する。
+理由: CustomTextEditorProvider は保存時のエンコードや CR 単独改行を自前制御できない。推定・通知だけを拡張の責務に留め、復旧と保存は VS Code の標準機能に委譲することで L-2 / L-3 と非改変原則を両立する。
+影響: `src/editor/encodingProbe.ts`, `src/editor/CsvEditorProvider.ts`, `src/webview/main.ts`, `src/shared/protocol.ts`
