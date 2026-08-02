@@ -1,50 +1,94 @@
 import * as vscode from 'vscode';
-import type { HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
+import { checkFileSizeLimit } from './sizeGuard';
+import { parseCsv } from '../csv/parser';
+import { TableDataPayload, GridConfig, HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
 
 export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
-  public static readonly viewType = 'csv-editor.csvEditor';
-
-  constructor(private readonly context: vscode.ExtensionContext) {}
+  public static readonly viewType = 'popos.csvEditor';
 
   public static register(context: vscode.ExtensionContext): vscode.Disposable {
     const provider = new CsvEditorProvider(context);
-    const providerRegistration = vscode.window.registerCustomEditorProvider(
-      CsvEditorProvider.viewType,
-      provider,
-      {
-        webviewOptions: {
-          retainContextWhenHidden: true,
-        },
-      }
-    );
-    return providerRegistration;
+    return vscode.window.registerCustomEditorProvider(CsvEditorProvider.viewType, provider, {
+      webviewOptions: {
+        retainContextWhenHidden: true, // タブ切り替え時も描画状態を保持
+      },
+    });
   }
+
+  constructor(private readonly context: vscode.ExtensionContext) {}
 
   public async resolveCustomTextEditor(
     document: vscode.TextDocument,
     webviewPanel: vscode.WebviewPanel,
     _token: vscode.CancellationToken
   ): Promise<void> {
+    const sizeCheck = checkFileSizeLimit(document.uri);
+    if (!sizeCheck.allowed) {
+      vscode.window.showErrorMessage(sizeCheck.reason || 'ファイルを開けません');
+      return;
+    }
+
     webviewPanel.webview.options = {
       enableScripts: true,
     };
 
     webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
 
-    const postMessage = (message: HostToWebviewMessage) => {
-      webviewPanel.webview.postMessage(message);
+    const sendTableData = () => {
+      const text = document.getText();
+      const parseResult = parseCsv(text);
+
+      const savedConfig = this.context.workspaceState.get<GridConfig>(`gridConfig:${document.uri.toString()}`, {
+        defaultRowHeight: 24,
+        defaultColWidth: 100,
+        colWidths: {},
+        showRowNumbers: true,
+        wrapText: false,
+      });
+
+      const payload: TableDataPayload = {
+        rows: parseResult.rows.map((r) => ({
+          cells: r.cells.map((c) => ({
+            value: c.value,
+            quoted: c.quoted,
+            start: c.start,
+            end: c.end,
+          })),
+          start: r.start,
+          end: r.end,
+        })),
+        viewOrder: Array.from({ length: parseResult.rows.length }, (_, i) => i),
+        dialect: parseResult.dialect,
+        diagnostics: parseResult.diagnostics,
+        config: savedConfig,
+      };
+
+      const msg: HostToWebviewMessage = {
+        type: 'init',
+        data: payload,
+      };
+
+      webviewPanel.webview.postMessage(msg);
     };
 
-    webviewPanel.webview.onDidReceiveMessage((message: WebviewToHostMessage) => {
+    const changeDocumentSubscription = vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.document.uri.toString() === document.uri.toString()) {
+        sendTableData();
+      }
+    });
+
+    webviewPanel.onDidDispose(() => {
+      changeDocumentSubscription.dispose();
+    });
+
+    webviewPanel.webview.onDidReceiveMessage(async (message: WebviewToHostMessage) => {
       switch (message.type) {
-        case 'ready': {
-          const fileName = document.uri.path.split('/').pop() || document.uri.fsPath;
-          postMessage({
-            type: 'init',
-            fileName,
-          });
+        case 'ready':
+          sendTableData();
           break;
-        }
+        case 'saveConfig':
+          await this.context.workspaceState.update(`gridConfig:${document.uri.toString()}`, message.config);
+          break;
       }
     });
   }
@@ -61,12 +105,22 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       <html lang="ja">
       <head>
         <meta charset="UTF-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} blob: data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>CSV Editor</title>
+        <style>
+          html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #1e1e1e;
+          }
+        </style>
       </head>
       <body>
-        <div id="app"></div>
+        <div id="grid-container"></div>
         <script nonce="${nonce}" src="${scriptUri}"></script>
       </body>
       </html>
