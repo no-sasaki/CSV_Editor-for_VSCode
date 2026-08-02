@@ -1,4 +1,5 @@
 import { parseCsv, ParseResult, Row } from '../csv/parser';
+import { Diagnostic, createColumnMismatchDiagnostic } from '../csv/diagnostics';
 
 export interface TextChangeRange {
   /** 変更前のテキスト上の開始オフセット */
@@ -36,8 +37,8 @@ export function incrementalReparse(
 
   const reparseStartOffset = oldResult.rows[changeStartRowIdx].start;
 
-  // 2. チャンクサイズ（最初は約1500文字）で切り出して部分パースし、早期打ち切りを図る
-  let chunkSize = 1500;
+  // 2. チャンクサイズで切り出して部分パースし、早期打ち切りを図る
+  let chunkSize = 800;
   let partialResult: ParseResult | null = null;
   let syncRowIdxInOld = -1;
   let syncRowIdxInPartial = -1;
@@ -46,12 +47,10 @@ export function incrementalReparse(
     const textChunk = newFullText.slice(reparseStartOffset, reparseStartOffset + chunkSize);
     partialResult = parseCsv(textChunk, oldResult.dialect);
 
-    // チャンク内で旧結果との同期位置（打ち切り位置）を探す
     for (let pIdx = 0; pIdx < partialResult.rows.length; pIdx++) {
       const pRow = partialResult.rows[pIdx];
       const absolutePRowStart = reparseStartOffset + pRow.start;
 
-      // 変更箇所より後ろで、改行により安定した行
       if (absolutePRowStart > startOffset + newText.length) {
         for (let oIdx = changeStartRowIdx; oIdx < oldResult.rows.length; oIdx++) {
           const expectedOldStart = oldResult.rows[oIdx].start + offsetDiff;
@@ -65,7 +64,7 @@ export function incrementalReparse(
           }
         }
         if (syncRowIdxInOld !== -1) {
-          break; // 早期打ち切り成功！
+          break;
         }
       }
     }
@@ -74,11 +73,10 @@ export function incrementalReparse(
       break;
     }
 
-    // 打ち切り位置が見つからなかった場合、チャンクサイズを拡張して再試行
     chunkSize *= 4;
   }
 
-  // 3. 打ち切り成功時: 差分行だけを合成し、同調以降の旧行はオフセット補正で即座に結合
+  // 3. 打ち切り成功時: 差分行および Diagnostics の正しい合成
   if (partialResult && syncRowIdxInOld !== -1 && syncRowIdxInPartial !== -1) {
     const mergedRows: Row[] = [];
     const mergedRowQuoteStates: boolean[] = [];
@@ -121,10 +119,50 @@ export function incrementalReparse(
       mergedRowQuoteStates.push(oldResult.rowQuoteStates[i]);
     }
 
+    // --- Diagnostics の正しく完全な合成 ---
+    // (1) 局所診断 (unclosed_quote, invalid_escape) の位置補正と合成
+    const preLocalDiagnostics = oldResult.diagnostics.filter(
+      (d) => d.type !== 'column_mismatch' && d.line < changeStartRowIdx + 1
+    );
+
+    const partialLocalDiagnostics = partialResult.diagnostics
+      .filter((d) => d.type !== 'column_mismatch')
+      .map((d) => ({
+        ...d,
+        line: d.line + changeStartRowIdx,
+      }));
+
+    const lineDiff = syncRowIdxInPartial - (syncRowIdxInOld - changeStartRowIdx);
+    const postLocalDiagnostics = oldResult.diagnostics
+      .filter((d) => d.type !== 'column_mismatch' && d.line > syncRowIdxInOld + 1)
+      .map((d) => ({
+        ...d,
+        line: d.line + lineDiff,
+      }));
+
+    const mergedDiagnostics: Diagnostic[] = [
+      ...preLocalDiagnostics,
+      ...partialLocalDiagnostics,
+      ...postLocalDiagnostics,
+    ];
+
+    // (2) 大域診断 (column_mismatch) を合成後の mergedRows 全体から正確に算出
+    if (mergedRows.length > 1) {
+      const expectedCols = mergedRows[0].cells.length;
+      for (let i = 1; i < mergedRows.length; i++) {
+        const actualCols = mergedRows[i].cells.length;
+        if (actualCols !== expectedCols) {
+          mergedDiagnostics.push(createColumnMismatchDiagnostic(i + 1, expectedCols, actualCols));
+        }
+      }
+    }
+
+    mergedDiagnostics.sort((a, b) => a.line - b.line);
+
     return {
       rows: mergedRows,
       dialect: oldResult.dialect,
-      diagnostics: partialResult.diagnostics,
+      diagnostics: mergedDiagnostics,
       rowQuoteStates: mergedRowQuoteStates,
     };
   }

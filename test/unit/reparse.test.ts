@@ -4,11 +4,45 @@ import { parseCsv } from '../../src/csv/parser';
 import { incrementalReparse, TextChangeRange } from '../../src/model/reparse';
 
 describe('Incremental Reparse Tests', () => {
+  it('変更範囲外の診断 (Diagnostics) が消失せず正しく合成・維持されること', () => {
+    // 2行目に列数不一致、10行目に1セル編集
+    const lines = [
+      'id,name,val',
+      '1,MismatchRow', // 列数不一致 (2列)
+      '2,Normal,200',
+      '3,Normal,300',
+      '4,Normal,400',
+      '5,Normal,500',
+    ];
+    const originalText = lines.join('\n') + '\n';
+    const oldResult = parseCsv(originalText);
+
+    expect(oldResult.diagnostics.length).toBe(1);
+    expect(oldResult.diagnostics[0].line).toBe(2);
+
+    // 5行目を編集
+    const targetRow = oldResult.rows[4];
+    const changeRange: TextChangeRange = {
+      startOffset: targetRow.start,
+      oldEndOffset: targetRow.end,
+      newText: '5,Updated,500\n',
+    };
+    const modifiedText =
+      originalText.slice(0, targetRow.start) + '5,Updated,500\n' + originalText.slice(targetRow.end);
+
+    const incResult = incrementalReparse(oldResult, modifiedText, changeRange);
+    const fullResult = parseCsv(modifiedText);
+
+    // ★ 変更範囲外の 2 行目の診断が消失していないことを検証
+    expect(incResult.diagnostics).toEqual(fullResult.diagnostics);
+    expect(incResult.diagnostics.length).toBe(1);
+    expect(incResult.diagnostics[0].line).toBe(2);
+  });
+
   it('引用符を1文字入力して複数行が呑み込まれるケースで、再パースが正しく追従する', () => {
     const textOriginal = 'col1,col2\nval1,val2\nval3,val4\n';
     const oldResult = parseCsv(textOriginal);
 
-    // 'val1' の前に引用符 " を1つ挿入する (構造が崩れる操作)
     const textModified = 'col1,col2\n"val1,val2\nval3,val4\n';
     const changeRange: TextChangeRange = {
       startOffset: 10,
@@ -22,6 +56,7 @@ describe('Incremental Reparse Tests', () => {
     expect(incrementalResult.rows.length).toBe(fullResult.rows.length);
     expect(incrementalResult.rows[0].cells[0].value).toBe(fullResult.rows[0].cells[0].value);
     expect(incrementalResult.rowQuoteStates).toEqual(fullResult.rowQuoteStates);
+    expect(incrementalResult.diagnostics).toEqual(fullResult.diagnostics);
   });
 
   it('プロパティテスト: 編集を適用した別テキストで incrementalReparse と fullReparse が全要素完全同値であること', () => {
@@ -36,7 +71,6 @@ describe('Incremental Reparse Tests', () => {
           const originalText = tableData.map((row) => row.join(',')).join('\n') + '\n';
           const oldResult = parseCsv(originalText);
 
-          // 2行目の先頭に値を挿入する編集
           const targetRow = oldResult.rows[1];
           const startOffset = targetRow.start;
           const oldEndOffset = targetRow.start;
@@ -57,6 +91,7 @@ describe('Incremental Reparse Tests', () => {
           // ★全要素の厳密な同値性検証 (rows.length, value, start, end, quoted, rowQuoteStates, diagnostics)
           expect(incrementalResult.rows.length).toBe(fullResult.rows.length);
           expect(incrementalResult.rowQuoteStates).toEqual(fullResult.rowQuoteStates);
+          expect(incrementalResult.diagnostics).toEqual(fullResult.diagnostics);
 
           for (let i = 0; i < fullResult.rows.length; i++) {
             const incRow = incrementalResult.rows[i];
