@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import { parseCsv } from '../../src/csv/parser';
+import { getAbsoluteCellStart, getAbsoluteCellEnd } from '../../src/csv/offsets';
 import { incrementalReparse, TextChangeRange } from '../../src/model/reparse';
 
 describe('Performance Tests', () => {
@@ -30,34 +31,37 @@ describe('Performance Tests', () => {
     expect(result.rows.length).toBeGreaterThan(10000);
   });
 
-  it('20MB の CSV で1セル分の編集を再パースする時間が 50ms 未満であること (M1 完了条件)', () => {
+  it('20MB の CSV で1セル分の編集を再パースする時間が 50ms 未満であること (M1 完了条件 / M2-0 目標 15ms 未満)', () => {
     const scratchPath = '/home/popos/scratch/test_20MB.csv';
     if (!fs.existsSync(scratchPath)) return;
 
     const originalText = fs.readFileSync(scratchPath, 'utf-8');
     const oldResult = parseCsv(originalText);
 
-    // 20MB ファイルの中ほどの行 (例: 50,000 行目) のセルを1文字編集する
     const targetRowIdx = Math.floor(oldResult.rows.length / 2);
-    const targetCell = oldResult.rows[targetRowIdx].cells[0];
+    const targetRow = oldResult.rows[targetRowIdx];
+    const targetCell = targetRow.cells[0];
+
+    const absStart = getAbsoluteCellStart(targetRow, targetCell);
+    const absEnd = getAbsoluteCellEnd(targetRow, targetCell);
 
     const changeRange: TextChangeRange = {
-      startOffset: targetCell.start,
-      oldEndOffset: targetCell.end,
+      startOffset: absStart,
+      oldEndOffset: absEnd,
       newText: '99999',
     };
 
     const modifiedText =
-      originalText.slice(0, targetCell.start) + '99999' + originalText.slice(targetCell.end);
+      originalText.slice(0, absStart) + '99999' + originalText.slice(absEnd);
 
     const start = Date.now();
     const incResult = incrementalReparse(oldResult, modifiedText, changeRange);
     const duration = Date.now() - start;
 
-    console.log(`[Performance Incremental Reparse] 20MB single-cell edit reparse took ${duration} ms (limit < 50ms)`);
+    console.log(`[Performance Incremental Reparse] 20MB single-cell edit reparse took ${duration} ms (limit < 50ms, M2-0 target < 15ms)`);
 
-    // 真のインクリメンタル実装でなければ通らない閾値 (< 100ms, 全体再パースは約900ms)
-    expect(duration).toBeLessThan(100);
+    // 合意数値: 50ms 未満
+    expect(duration).toBeLessThan(50);
     expect(incResult.rows.length).toBe(oldResult.rows.length);
     expect(incResult.rows[targetRowIdx].cells[0].value).toBe('99999');
   });

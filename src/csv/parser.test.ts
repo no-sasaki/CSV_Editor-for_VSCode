@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 import { parseCsv } from './parser';
+import { getAbsoluteCellStart, getAbsoluteCellEnd } from './offsets';
 import { serializeCell } from './serializer';
 import { FIXTURES } from '../../test/fixtures';
 
@@ -11,7 +12,9 @@ describe('CSV Parser Core Tests', () => {
       const result = parseCsv(fix.text);
       for (const row of result.rows) {
         for (const cell of row.cells) {
-          const substring = fix.text.slice(cell.start, cell.end);
+          const absStart = getAbsoluteCellStart(row, cell);
+          const absEnd = getAbsoluteCellEnd(row, cell);
+          const substring = fix.text.slice(absStart, absEnd);
           expect(substring.length).toBe(cell.end - cell.start);
           if (cell.quoted && !fix.hasDiagnostic) {
             expect(substring.startsWith(result.dialect.quoteChar)).toBe(true);
@@ -90,12 +93,15 @@ describe('CSV Parser Property-Based Tests (fast-check)', () => {
 
           const r = 0;
           const c = 0;
-          const targetCell = oldParseResult.rows[r].cells[c];
+          const targetRow = oldParseResult.rows[r];
+          const targetCell = targetRow.cells[c];
+
+          const absStart = getAbsoluteCellStart(targetRow, targetCell);
+          const absEnd = getAbsoluteCellEnd(targetRow, targetCell);
 
           const newCellText = serializeCell(newValue, targetCell.quoted, oldParseResult.dialect, 'preserve');
-          const updatedText = csvText.slice(0, targetCell.start) + newCellText + csvText.slice(targetCell.end);
+          const updatedText = csvText.slice(0, absStart) + newCellText + csvText.slice(absEnd);
 
-          // ★実用アサーション: 新テキストを再パースして他セルへの副作用がないことを証明
           const newParseResult = parseCsv(updatedText);
 
           for (let i = 0; i < oldParseResult.rows.length; i++) {

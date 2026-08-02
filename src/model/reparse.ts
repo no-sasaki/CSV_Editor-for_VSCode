@@ -11,8 +11,9 @@ export interface TextChangeRange {
 }
 
 /**
- * ADR-4: テキスト変更に対してインクリメンタル（差分）再パースを行う
- * 打ち切り判定: 行境界における引用符開閉状態が変更前と一致した時点で打ち切り
+ * ADR-4 / ADR-8: テキスト変更に対してインクリメンタル（差分）再パースを行う
+ * ADR-8 により Cell の start/end は行頭相対オフセット。
+ * 同期位置以降の旧 Row は Row.start / Row.end のみを補正し、cells 配列は参照のまま完全再利用する。
  */
 export function incrementalReparse(
   oldResult: ParseResult,
@@ -76,12 +77,12 @@ export function incrementalReparse(
     chunkSize *= 4;
   }
 
-  // 3. 打ち切り成功時: 差分行および Diagnostics の正しい合成
+  // 3. 打ち切り成功時: 差分行および Diagnostics の高速合成
   if (partialResult && syncRowIdxInOld !== -1 && syncRowIdxInPartial !== -1) {
     const mergedRows: Row[] = [];
     const mergedRowQuoteStates: boolean[] = [];
 
-    // 変更前の行
+    // 変更前の行（完全な参照再利用）
     for (let i = 0; i < changeStartRowIdx; i++) {
       mergedRows.push(oldResult.rows[i]);
       mergedRowQuoteStates.push(oldResult.rowQuoteStates[i]);
@@ -91,11 +92,7 @@ export function incrementalReparse(
     for (let i = 0; i < syncRowIdxInPartial; i++) {
       const pRow = partialResult.rows[i];
       mergedRows.push({
-        cells: pRow.cells.map((c) => ({
-          ...c,
-          start: c.start + reparseStartOffset,
-          end: c.end + reparseStartOffset,
-        })),
+        cells: pRow.cells, // ★ADR-8: cells 配列と Cell オブジェクトは参照のまま
         start: pRow.start + reparseStartOffset,
         end: pRow.end + reparseStartOffset,
         lineEnding: pRow.lineEnding,
@@ -103,15 +100,11 @@ export function incrementalReparse(
       mergedRowQuoteStates.push(partialResult.rowQuoteStates[i]);
     }
 
-    // 同期位置以降の旧行（offsetDiff 補正）
+    // 同期位置以降の旧行（★ADR-8: cells は完全参照！ Row の start/end 数値のみ補正）
     for (let i = syncRowIdxInOld; i < oldResult.rows.length; i++) {
       const oRow = oldResult.rows[i];
       mergedRows.push({
-        cells: oRow.cells.map((c) => ({
-          ...c,
-          start: c.start + offsetDiff,
-          end: c.end + offsetDiff,
-        })),
+        cells: oRow.cells, // ★ADR-8: オブジェクト割り当て数 115万個 -> 0
         start: oRow.start + offsetDiff,
         end: oRow.end + offsetDiff,
         lineEnding: oRow.lineEnding,
@@ -119,8 +112,12 @@ export function incrementalReparse(
       mergedRowQuoteStates.push(oldResult.rowQuoteStates[i]);
     }
 
-    // --- Diagnostics の正しく完全な合成 ---
-    // (1) 局所診断 (unclosed_quote, invalid_escape) の位置補正と合成
+    // --- Diagnostics の最適化合成 ---
+    const lineDiff = syncRowIdxInPartial - (syncRowIdxInOld - changeStartRowIdx);
+    const oldHeaderCols = oldResult.rows[0]?.cells.length ?? 0;
+    const newHeaderCols = mergedRows[0]?.cells.length ?? 0;
+
+    // (1) 局所診断 (unclosed_quote, invalid_escape)
     const preLocalDiagnostics = oldResult.diagnostics.filter(
       (d) => d.type !== 'column_mismatch' && d.line < changeStartRowIdx + 1
     );
@@ -132,9 +129,8 @@ export function incrementalReparse(
         line: d.line + changeStartRowIdx,
       }));
 
-    const lineDiff = syncRowIdxInPartial - (syncRowIdxInOld - changeStartRowIdx);
     const postLocalDiagnostics = oldResult.diagnostics
-      .filter((d) => d.type !== 'column_mismatch' && d.line > syncRowIdxInOld + 1)
+      .filter((d) => d.type !== 'column_mismatch' && d.line >= syncRowIdxInOld + 1)
       .map((d) => ({
         ...d,
         line: d.line + lineDiff,
@@ -146,13 +142,37 @@ export function incrementalReparse(
       ...postLocalDiagnostics,
     ];
 
-    // (2) 大域診断 (column_mismatch) を合成後の mergedRows 全体から正確に算出
+    // (2) 列数不一致 (column_mismatch) 診断の差分マージ
     if (mergedRows.length > 1) {
       const expectedCols = mergedRows[0].cells.length;
-      for (let i = 1; i < mergedRows.length; i++) {
-        const actualCols = mergedRows[i].cells.length;
-        if (actualCols !== expectedCols) {
-          mergedDiagnostics.push(createColumnMismatchDiagnostic(i + 1, expectedCols, actualCols));
+
+      if (oldHeaderCols !== newHeaderCols) {
+        // 1行目の列数が変更された場合のみ全体を再検出
+        for (let i = 1; i < mergedRows.length; i++) {
+          if (mergedRows[i].cells.length !== expectedCols) {
+            mergedDiagnostics.push(createColumnMismatchDiagnostic(i + 1, expectedCols, mergedRows[i].cells.length));
+          }
+        }
+      } else {
+        // 1行目の列数が不変の場合: 打ち切り前と同調行以降の旧診断を引き継ぎ（全行再計算ループを回避）
+        const preColMismatch = oldResult.diagnostics.filter(
+          (d) => d.type === 'column_mismatch' && d.line < changeStartRowIdx + 1
+        );
+        const postColMismatch = oldResult.diagnostics
+          .filter((d) => d.type === 'column_mismatch' && d.line >= syncRowIdxInOld + 1)
+          .map((d) => ({ ...d, line: d.line + lineDiff }));
+
+        mergedDiagnostics.push(...preColMismatch, ...postColMismatch);
+
+        // 変更部分 (changeStartRowIdx ~ changeStartRowIdx + syncRowIdxInPartial) のみチェック
+        for (let i = changeStartRowIdx; i < changeStartRowIdx + syncRowIdxInPartial; i++) {
+          if (i > 0 && i < mergedRows.length) {
+            if (mergedRows[i].cells.length !== expectedCols) {
+              mergedDiagnostics.push(
+                createColumnMismatchDiagnostic(i + 1, expectedCols, mergedRows[i].cells.length)
+              );
+            }
+          }
         }
       }
     }

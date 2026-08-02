@@ -4,9 +4,9 @@ import { Diagnostic, createUnclosedQuoteDiagnostic, createInvalidEscapeDiagnosti
 export interface Cell {
   /** エスケープ解除後のセル値 */
   value: string;
-  /** ソーステキスト上の開始オフセット（引用符含む） */
+  /** 行頭(Row.start)からの相対開始オフセット (ADR-8) */
   start: number;
-  /** ソーステキスト上の終了オフセット（引用符含む） */
+  /** 行頭(Row.start)からの相対終了オフセット (ADR-8) */
   end: number;
   /** 元テキストで引用符に囲まれていたか */
   quoted: boolean;
@@ -14,9 +14,9 @@ export interface Cell {
 
 export interface Row {
   cells: Cell[];
-  /** 行の開始オフセット */
+  /** 行の開始絶対オフセット */
   start: number;
-  /** 行の終了オフセット（改行文字含む） */
+  /** 行の終了絶対オフセット（改行文字含む） */
   end: number;
   /** 改行文字 */
   lineEnding: string;
@@ -101,7 +101,6 @@ export function parseCsv(text: string, customDialect?: Partial<Dialect>): ParseR
               pos += 2;
               continue;
             } else {
-              // 不正なエスケープの検出
               diagnostics.push(createInvalidEscapeDiagnostic(currentLineNumber, pos - rowStartPos + 1));
               cellValue += text[pos];
               pos++;
@@ -143,10 +142,11 @@ export function parseCsv(text: string, customDialect?: Partial<Dialect>): ParseR
     }
 
     const cellEndPos = pos;
+    // ADR-8: start / end は行頭(rowStartPos)からの相対オフセットで保持
     currentCells.push({
       value: cellValue,
-      start: cellStartPos,
-      end: cellEndPos,
+      start: cellStartPos - rowStartPos,
+      end: cellEndPos - rowStartPos,
       quoted: cellQuoted,
     });
 
@@ -156,8 +156,8 @@ export function parseCsv(text: string, customDialect?: Partial<Dialect>): ParseR
       if (pos >= textLen || text[pos] === '\r' || text[pos] === '\n') {
         currentCells.push({
           value: '',
-          start: pos,
-          end: pos,
+          start: pos - rowStartPos,
+          end: pos - rowStartPos,
           quoted: false,
         });
       }
