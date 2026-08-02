@@ -36,7 +36,7 @@ export const moveCols: Operation<MoveColsParams> = (table, params, getOriginalTe
       let startOffset = getAbsoluteCellStart(row, cell);
       let endOffset = getAbsoluteCellEnd(row, cell);
 
-      cellsTextToInsert += getOriginalText(startOffset, endOffset) + delimiter;
+      cellsTextToInsert += getOriginalText!(startOffset, endOffset) + delimiter;
 
       // 削除対象のオフセット計算
       if (colIndex > 0) {

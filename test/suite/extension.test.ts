@@ -85,15 +85,16 @@ suite('CSV Editor E2E File Size Measurement Test Suite', () => {
   });
 
   test('AC-010 E2E: 一括置換 (100セル) を WorkspaceEdit で適用し、undo コマンド 1回で元に戻ること', async () => {
-    const doc = await vscode.workspace.openTextDocument({ content: 'A,A,A\nA,A,A\nA,A,A\nA,A,A', language: 'csv' });
+    // 10行 x 10列 の A のみからなるCSVを作成
+    const initialContent = Array.from({ length: 10 }, () => Array(10).fill('A').join(',')).join('\n');
+    const doc = await vscode.workspace.openTextDocument({ content: initialContent, language: 'csv' });
     const editor = await vscode.window.showTextDocument(doc);
     const initialText = doc.getText();
 
-    // 100箇所相当の修正を行う Edit を作成 (ここでは12セルを「B」にする)
+    // 100箇所すべてのセルを「B」にする Edit を作成
     const edit = new vscode.WorkspaceEdit();
     for (let r = 0; r < doc.lineCount; r++) {
       const lineText = doc.lineAt(r).text;
-      let cIdx = 0;
       for (let i = 0; i < lineText.length; i++) {
         if (lineText[i] === 'A') {
           edit.replace(doc.uri, new vscode.Range(r, i, r, i + 1), 'B');

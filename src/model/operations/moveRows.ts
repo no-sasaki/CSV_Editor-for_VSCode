@@ -34,7 +34,7 @@ export const moveRows: Operation<MoveRowsParams> = (table, params, getOriginalTe
     const row = table.getRow(viewIndex);
     if (!row) continue;
     
-    textToInsert += getOriginalText(row.start, row.end);
+    textToInsert += getOriginalText!(row.start, row.end);
     
     // 削除 Edit
     edits.push({

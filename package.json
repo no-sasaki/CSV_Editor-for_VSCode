@@ -34,7 +34,8 @@
     "build": "node build.js",
     "watch": "node build.js --watch",
     "lint": "eslint src --ext ts",
-    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ./tsconfig.test.json",
+    "test": "npm run typecheck && vitest run",
     "test:e2e": "tsc -p ./tsconfig.test.json && node ./out/test/runTest.js"
   },
   "devDependencies": {

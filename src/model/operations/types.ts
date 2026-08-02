@@ -16,5 +16,5 @@ export interface PureTextEdit {
 export type Operation<TParams> = (
   table: Table,
   params: TParams,
-  getOriginalText: (start: number, end: number) => string
+  getOriginalText?: (start: number, end: number) => string
 ) => PureTextEdit[];

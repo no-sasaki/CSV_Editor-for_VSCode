@@ -87,7 +87,7 @@ describe('Undo Property Tests', () => {
         type: fc.constant('insertRows'),
         params: fc.record({
           viewRowIndex: fc.integer({ min: 0, max: 2 }),
-          position: fc.constantFrom<'above', 'below'>('above', 'below'),
+          position: fc.constantFrom('above', 'below'),
           count: fc.integer({ min: 1, max: 2 })
         })
       }),
@@ -111,7 +111,7 @@ describe('Undo Property Tests', () => {
         type: fc.constant('insertCols'),
         params: fc.record({
           colIndex: fc.integer({ min: 0, max: 2 }),
-          position: fc.constantFrom<'left', 'right'>('left', 'right'),
+          position: fc.constantFrom('left', 'right'),
           count: fc.integer({ min: 1, max: 2 })
         })
       }),

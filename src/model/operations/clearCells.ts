@@ -3,11 +3,12 @@ import { PureTextEdit, Operation } from './types';
 import { getAbsoluteCellStart, getAbsoluteCellEnd } from '../../csv/offsets';
 import { serializeCell } from '../../csv/serializer';
 
-export interface ClearCellsParams {
-  cells: { viewRowIndex: number; colIndex: number }[];
+export interface ClearCellParam {
+  viewRowIndex: number;
+  colIndex: number;
 }
 
-export const clearCells: Operation<ClearCellsParams> = (table, params) => {
+export const clearCells: Operation<ClearCellParam[]> = (table, params) => {
   const edits: PureTextEdit[] = [];
   const dialect = table.dialect;
 
