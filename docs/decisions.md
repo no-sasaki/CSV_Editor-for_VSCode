@@ -52,3 +52,11 @@
 判断: UI 側 (Webview 内のヘルパー) で、「指定列/行を右/下へ移動する」機能を提供する際、`targetIndex` を `元のIndex + 2` として渡す（または専用ラッパ `moveColsRight` 等を用意する）仕様とする。
 理由: `moveCols` / `moveRows` における `targetIndex` は「その Index の要素の『前』に挿入する」という意味である。そのため、例えば Index `1` の要素を右（Index `2` の位置）へ動かしたい場合、単に `targetIndex: 2` と指定すると「Index `2` の前」＝「Index `1` と `2` の間」＝ 元の位置となり、無操作 (no-op) になってしまうため。
 影響: `src/webview/` 内の UI イベントハンドラおよび `src/model/operations/moveCols.ts` / `moveRows.ts` の仕様解釈。
+
+## 2026-08-02 正規表現タイムアウトの防止策に vm.runInContext を使用
+判断: `/(a+)+$/` のような破滅的バックトラックによる拡張ホストのフリーズ（CSV-SEC-003）を防止するため、`vm.runInContext` とその `timeout` オプションを利用し、検索・置換対象のセルを一括で検証する仕組み（`executeRegexBatchSafe`）を採用する。
+理由: 
+  - `RegExp.exec` をそのまま実行するとスレッドをブロックし、VS Code 拡張ホストが完全に停止してしまうため。
+  - `worker_threads` を毎回起動するのはオーバーヘッドが大きいが、`vm.runInContext` であれば同期的にタイムアウト付きで安全に評価でき、かつテキストを配列として渡して一括評価することでパフォーマンス低下を数msレベルに抑え込めるため。
+影響: `src/search/regexGuard.ts`, `src/search/matcher.ts`, CSV-REPLACE-008
+

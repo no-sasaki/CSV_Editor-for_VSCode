@@ -15,6 +15,7 @@ import { insertCols } from '../model/operations/insertCols';
 import { deleteCols } from '../model/operations/deleteCols';
 import { moveCols } from '../model/operations/moveCols';
 import { paste } from '../model/operations/paste';
+import { executeSearchAllAsync, getReplacePreviewAsync, generateReplaceAllEditsAsync, CancellationToken } from '../search/engine';
 
 export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
   public static readonly viewType = 'popos.csvEditor';
@@ -27,6 +28,8 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       },
     });
   }
+
+  private searchCancellationTokens = new Map<string, CancellationToken>();
 
   constructor(private readonly context: vscode.ExtensionContext) {}
 
@@ -174,6 +177,58 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
         case 'paste':
           await applyPureEdits(paste(new Table(currentParseResult), message.params));
           break;
+        case 'searchAll': {
+          const token = new CancellationToken();
+          this.searchCancellationTokens.set(message.searchId, token);
+          const res = await executeSearchAllAsync(new Table(currentParseResult), message.scope, message.options, token);
+          if (!token.isCanceled) {
+            webviewPanel.webview.postMessage({ type: 'searchResult', searchId: message.searchId, matches: res.matches, error: res.error });
+          }
+          this.searchCancellationTokens.delete(message.searchId);
+          break;
+        }
+        case 'getReplacePreview': {
+          const token = new CancellationToken();
+          this.searchCancellationTokens.set(message.searchId, token);
+          const res = await getReplacePreviewAsync(new Table(currentParseResult), message.scope, message.options, message.replaceText, 100, token);
+          if (!token.isCanceled) {
+            webviewPanel.webview.postMessage({ type: 'replacePreview', searchId: message.searchId, preview: res });
+          }
+          this.searchCancellationTokens.delete(message.searchId);
+          break;
+        }
+        case 'replaceAll': {
+          const token = new CancellationToken();
+          this.searchCancellationTokens.set(message.searchId, token);
+          
+          let lastProgressTime = 0;
+          const res = await generateReplaceAllEditsAsync(new Table(currentParseResult), message.scope, message.options, message.replaceText, (prog) => {
+            const now = Date.now();
+            if (now - lastProgressTime > 100) { // 100msごとに進捗送信
+              webviewPanel.webview.postMessage({ type: 'replaceProgress', searchId: message.searchId, progress: prog });
+              lastProgressTime = now;
+            }
+          }, token);
+          
+          if (!token.isCanceled) {
+            if (res.error) {
+              webviewPanel.webview.postMessage({ type: 'replaceDone', searchId: message.searchId, error: res.error });
+            } else {
+              await applyPureEdits(res.edits);
+              webviewPanel.webview.postMessage({ type: 'replaceDone', searchId: message.searchId });
+            }
+          }
+          this.searchCancellationTokens.delete(message.searchId);
+          break;
+        }
+        case 'cancelSearch': {
+          const token = this.searchCancellationTokens.get(message.searchId);
+          if (token) {
+            token.cancel();
+            this.searchCancellationTokens.delete(message.searchId);
+          }
+          break;
+        }
       }
     });
   }

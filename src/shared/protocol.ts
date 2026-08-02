@@ -42,10 +42,56 @@ export interface SelectionStatePayload {
   ranges: { startRow: number; startCol: number; endRow: number; endCol: number }[];
 }
 
+export interface SearchScope {
+  type: 'all' | 'selection' | 'row' | 'col';
+  ranges?: { startRow: number; endRow: number; startCol: number; endCol: number }[];
+  indices?: number[]; // row/colの場合
+}
+
+export interface SearchOptions {
+  query: string;
+  isRegex: boolean;
+  matchCase: boolean;
+  matchCell: boolean;
+}
+
+export interface MatchResult {
+  matchIndex: number;
+  matchLength: number;
+  matches: string[];
+}
+
+export interface CellMatch {
+  viewRowIndex: number;
+  colIndex: number;
+  results: MatchResult[];
+}
+
+export interface ReplacePreviewResult {
+  totalCount: number;
+  previews: {
+    viewRowIndex: number;
+    colIndex: number;
+    before: string;
+    after: string;
+  }[];
+  error?: string;
+}
+
+export interface ReplaceAllProgress {
+  processedRows: number;
+  totalRows: number;
+  matchCount: number;
+}
+
 export type HostToWebviewMessage =
   | { type: 'init'; data: TableMetaPayload }
   | { type: 'rowsData'; startRow: number; endRow: number; rows: RowData[] }
-  | { type: 'updateConfig'; config: GridConfig };
+  | { type: 'updateConfig'; config: GridConfig }
+  | { type: 'searchResult'; searchId: string; matches: CellMatch[]; error?: string }
+  | { type: 'replacePreview'; searchId: string; preview: ReplacePreviewResult }
+  | { type: 'replaceProgress'; searchId: string; progress: ReplaceAllProgress }
+  | { type: 'replaceDone'; searchId: string; error?: string };
 
 export type WebviewToHostMessage =
   | { type: 'ready' }
@@ -60,4 +106,8 @@ export type WebviewToHostMessage =
   | { type: 'insertCols'; params: { colIndex: number; position: 'left' | 'right'; count: number } }
   | { type: 'deleteCols'; params: { colIndices: number[] } }
   | { type: 'moveCols'; params: { colIndices: number[]; targetColIndex: number } }
-  | { type: 'paste'; params: { startViewRowIndex: number; startColIndex: number; pasteData: string[][]; expandRowsAndCols?: boolean } };
+  | { type: 'paste'; params: { startViewRowIndex: number; startColIndex: number; pasteData: string[][]; expandRowsAndCols?: boolean } }
+  | { type: 'searchAll'; searchId: string; scope: SearchScope; options: SearchOptions }
+  | { type: 'getReplacePreview'; searchId: string; scope: SearchScope; options: SearchOptions; replaceText: string }
+  | { type: 'replaceAll'; searchId: string; scope: SearchScope; options: SearchOptions; replaceText: string }
+  | { type: 'cancelSearch'; searchId: string };
