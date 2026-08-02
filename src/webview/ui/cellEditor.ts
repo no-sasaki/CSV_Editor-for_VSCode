@@ -48,10 +48,6 @@ export class CellEditor {
     });
   }
 
-  public get active(): boolean {
-    return this.editing;
-  }
-
   /** グローバル操作が編集中のキーを再解釈しないための問い合わせ口。 */
   public isEditing(): boolean {
     return this.editing;

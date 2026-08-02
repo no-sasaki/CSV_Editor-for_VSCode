@@ -10,4 +10,14 @@ describe('i18n', () => {
     expect(createTranslator('en').t('reopenWithEncoding')).toBe('Reopen with Encoding');
     expect(createTranslator('ja').t('reopenWithEncoding')).toBe('エンコード付きで再度開く');
   });
+
+  it('CSV-PERF-005 / CSV-FMT-022 / CSV-FMT-031: 制限事項の日本語案内文と辞書を一致させる', () => {
+    const japanese = createTranslator('ja');
+    expect(japanese.t('fileTooLarge', { size: '25.0', limit: 20 }))
+      .toBe('このファイルは 25.0 MB あり、本エディタの上限 20MB を超えています。\nテキストエディタで開くか、分割してからお試しください。');
+    expect(japanese.t('encodingWarning', { encoding: 'CP932' }))
+      .toBe('このファイルは CP932 と推定されますが、現在の表示と一致しません。編集前に「エンコード付きで再度開く」を実行してください。');
+    expect(japanese.t('crSaveWarning'))
+      .toBe('このファイルは CR 単独改行です。保存すると改行コードが LF または CRLF に変わります。');
+  });
 });

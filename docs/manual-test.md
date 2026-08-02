@@ -92,3 +92,11 @@ F5 で拡張機能デバッグ起動時、画面下部ステータスバーの `
 3. `samples/shiftjis-cp932.csv` を `files.autoGuessEncoding: false` で Extension Development Host に開く。警告バーの「Reopen with Encoding」（日本語ロケールでは「エンコード付きで再度開く」）を押し、VS Code のエンコード選択から Shift_JIS を選ぶと再オープンできることを確認する。
 4. 1セルを選択して Shift+ArrowDown を3回押し、開始行から4行が連続選択されることを確認する。Shift+ArrowUp でもアンカーが固定されたまま縮小・反転できることを確認する。
 5. VS Code の表示言語を英語と日本語に切り替えて再起動する。Webview のパネル、コンテキストメニュー、検索・置換、ステータスバー、サイズ・エンコード・CR保存の通知がそれぞれの言語になることを確認する。未対応ロケールでは英語になることを確認する。
+
+### 7.1 M7-b クリップボードの確認
+
+1. CSV Editor の複数セルを選び、Ctrl/Command+C を押す。Excel または Google スプレッドシートへ貼り付け、行は改行、列はタブで区切られていることを確認する。
+2. Excel または Google スプレッドシートの2行×2列をコピーし、CSV Editor で単一セルを選んで Ctrl/Command+V を押す。選択セルを左上として4セルへ貼り付けられることを確認する。
+3. CSV Editor 内で2行×2列を選択し、単一値をコピーして Ctrl/Command+V を押す。4セルすべてが同じ値になることを確認する。
+4. Ctrl/Command+X を押し、TSV が外部アプリへ貼り付けられ、CSV Editor の選択セルが同時にクリアされることを確認する。VS Code の Undo 1回でクリアが戻ることを確認する。
+5. `samples/shiftjis-cp932.csv` の警告バーを押す。通常のテキストエディタへ切り替わってから Change File Encoding の選択UIが開き、Shift_JIS 選択後に内容が正しく読めることを確認する。

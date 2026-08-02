@@ -11,6 +11,7 @@ import { ContextMenu } from './ui/contextMenu';
 import { M6Panel } from './ui/m6Panel';
 import { FindReplacePanel } from './ui/findReplace';
 import { t } from './i18n';
+import { expandSingleValueForSelection, parseTsv } from './clipboard';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewToHostMessage): void;
@@ -46,6 +47,15 @@ container.style.width = '100vw';
 container.style.height = '100vh';
 container.style.overflow = 'hidden';
 container.style.backgroundColor = '#1e1e1e';
+
+// Canvas へは貼り付けイベントが届かないため、Ctrl+V 時だけこの textarea にフォーカスを移す。
+const clipboardBridge = document.createElement('textarea');
+clipboardBridge.tabIndex = -1;
+clipboardBridge.setAttribute('aria-hidden', 'true');
+clipboardBridge.style.position = 'fixed';
+clipboardBridge.style.left = '-10000px';
+clipboardBridge.style.top = '-10000px';
+container.appendChild(clipboardBridge);
 
 const formulaBarDiv = document.createElement('div');
 formulaBarDiv.style.display = 'flex';
@@ -286,7 +296,7 @@ canvasContainer.addEventListener('dblclick', (e: MouseEvent) => {
 });
 
 canvasContainer.addEventListener('dblclick', (e: MouseEvent) => {
-  if (!tableMeta || cellEditor.active) return;
+  if (!tableMeta || cellEditor.isEditing()) return;
   const rect = canvas.getBoundingClientRect();
   const x = e.clientX - rect.left;
   const y = e.clientY - rect.top;
@@ -355,7 +365,8 @@ function isCellSelected(sel: SelectionState, r: number, c: number): boolean {
 }
 
 function selectedCellsAsTsv(): string {
-  const range = selection.ranges[0];
+  const selectedRange = selection.ranges[0];
+  const range = selectedRange && normalizeRange(selectedRange);
   if (!range) return '';
   const lines: string[] = [];
   for (let rowIndex = range.startRow; rowIndex <= range.endRow; rowIndex++) {
@@ -366,23 +377,44 @@ function selectedCellsAsTsv(): string {
 }
 
 async function copySelectionToClipboard(): Promise<void> {
-  await navigator.clipboard.writeText(selectedCellsAsTsv());
+  const text = selectedCellsAsTsv();
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Webview で Clipboard API が拒否された場合も、選択済み textarea の標準コピーを利用する。
+    clipboardBridge.value = text;
+    clipboardBridge.focus();
+    clipboardBridge.select();
+    document.execCommand('copy');
+    a11y.focus();
+  }
 }
 
 async function cutSelectionToClipboard(): Promise<void> {
   await copySelectionToClipboard();
   const clearParams: { viewRowIndex: number; colIndex: number }[] = [];
   for (const range of selection.ranges) {
-    for (let rowIndex = range.startRow; rowIndex <= range.endRow; rowIndex++) {
-      for (let columnIndex = range.startCol; columnIndex <= range.endCol; columnIndex++) clearParams.push({ viewRowIndex: rowIndex, colIndex: columnIndex });
+    const normalized = normalizeRange(range);
+    for (let rowIndex = normalized.startRow; rowIndex <= normalized.endRow; rowIndex++) {
+      for (let columnIndex = normalized.startCol; columnIndex <= normalized.endCol; columnIndex++) clearParams.push({ viewRowIndex: rowIndex, colIndex: columnIndex });
     }
   }
   vscode.postMessage({ type: 'clearCells', params: clearParams });
 }
 
 async function pasteFromClipboard(): Promise<void> {
-  const text = await navigator.clipboard.readText();
-  const pasteData = text.split(/\r?\n/).filter((line, index, lines) => line !== '' || index !== lines.length - 1).map((line) => line.split('\t'));
+  try {
+    handleClipboardText(await navigator.clipboard.readText());
+  } catch {
+    // 読み取り権限がない Webview では、次の Ctrl+V を textarea で受け取る。
+    clipboardBridge.value = '';
+    clipboardBridge.focus();
+  }
+}
+
+function handleClipboardText(text: string): void {
+  const pasteData = expandSingleValueForSelection(parseTsv(text), selection.ranges[0]);
+  if (pasteData.length === 0) return;
   vscode.postMessage({ type: 'paste', params: { startViewRowIndex: selection.focusRow, startColIndex: selection.focusCol, pasteData, expandRowsAndCols: true } });
 }
 
@@ -530,6 +562,22 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
     findReplacePanel.open(true);
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+    e.preventDefault();
+    void copySelectionToClipboard();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') {
+    e.preventDefault();
+    void cutSelectionToClipboard();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+    // preventDefault すると標準の paste イベントが発火しないため、ここでは抑止しない。
+    clipboardBridge.value = '';
+    clipboardBridge.focus();
+    return;
+  }
 
   const visibleRowCount = Math.floor((canvasContainer.clientHeight - layoutConfig.headerHeight) / layoutConfig.rowHeight);
 
@@ -590,29 +638,12 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
 });
 
 window.addEventListener('paste', (e: ClipboardEvent) => {
-  if (cellEditor.active || !tableMeta) return;
+  if (cellEditor.isEditing() || !tableMeta) return;
   e.preventDefault();
-  
   const text = e.clipboardData?.getData('text/plain');
   if (!text) return;
-
-  const rows = text.split(/\r?\n/);
-  // 最後が空行で終わる場合は削る (Excel等からコピーした際の末尾改行)
-  if (rows.length > 0 && rows[rows.length - 1] === '') {
-    rows.pop();
-  }
-
-  const pasteData = rows.map(r => r.split('\t'));
-
-  vscode.postMessage({
-    type: 'paste',
-    params: {
-      startViewRowIndex: selection.focusRow,
-      startColIndex: selection.focusCol,
-      pasteData,
-      expandRowsAndCols: true
-    }
-  });
+  handleClipboardText(text);
+  a11y.focus();
 });
 
 window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) => {

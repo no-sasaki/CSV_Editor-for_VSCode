@@ -297,6 +297,9 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
           break;
         }
         case 'reopenWithEncoding':
+          // CustomTextEditor がアクティブなままではエンコード変更コマンドの対象がない。
+          // 先に通常のテキストエディタを前面に出し、利用者が VS Code 標準の選択UIで確定する。
+          await vscode.window.showTextDocument(document, { preview: false, preserveFocus: false });
           await vscode.commands.executeCommand('workbench.action.editor.changeEncoding');
           break;
         case 'sortView':
