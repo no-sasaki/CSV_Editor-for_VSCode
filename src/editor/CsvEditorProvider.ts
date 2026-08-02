@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { checkFileSizeLimit } from './sizeGuard';
 import { parseCsv } from '../csv/parser';
-import { TableDataPayload, GridConfig, HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
+import { TableMetaPayload, RowData, GridConfig, HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
 
 export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
   public static readonly viewType = 'popos.csvEditor';
@@ -10,7 +10,7 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
     const provider = new CsvEditorProvider(context);
     return vscode.window.registerCustomEditorProvider(CsvEditorProvider.viewType, provider, {
       webviewOptions: {
-        retainContextWhenHidden: true, // タブ切り替え時も描画状態を保持
+        retainContextWhenHidden: true,
       },
     });
   }
@@ -34,32 +34,34 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
 
     webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
 
-    const sendTableData = () => {
+    let currentParseResult = parseCsv(document.getText());
+
+    const sendMeta = () => {
       const text = document.getText();
-      const parseResult = parseCsv(text);
+      currentParseResult = parseCsv(text);
 
       const savedConfig = this.context.workspaceState.get<GridConfig>(`gridConfig:${document.uri.toString()}`, {
         defaultRowHeight: 24,
         defaultColWidth: 100,
         colWidths: {},
+        rowHeights: {},
         showRowNumbers: true,
         wrapText: false,
       });
 
-      const payload: TableDataPayload = {
-        rows: parseResult.rows.map((r) => ({
-          cells: r.cells.map((c) => ({
-            value: c.value,
-            quoted: c.quoted,
-            start: c.start,
-            end: c.end,
-          })),
-          start: r.start,
-          end: r.end,
-        })),
-        viewOrder: Array.from({ length: parseResult.rows.length }, (_, i) => i),
-        dialect: parseResult.dialect,
-        diagnostics: parseResult.diagnostics,
+      const totalRows = currentParseResult.rows.length;
+      let maxCols = 0;
+      for (const r of currentParseResult.rows) {
+        if (r.cells.length > maxCols) maxCols = r.cells.length;
+      }
+
+      // ADR-2: メタ情報のみを送信 (1MB 未満保証)
+      const payload: TableMetaPayload = {
+        totalRows,
+        totalCols: maxCols,
+        viewOrder: Array.from({ length: totalRows }, (_, i) => i),
+        dialect: currentParseResult.dialect,
+        diagnostics: currentParseResult.diagnostics,
         config: savedConfig,
       };
 
@@ -71,9 +73,40 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       webviewPanel.webview.postMessage(msg);
     };
 
+    const sendRowsData = (startRow: number, endRow: number) => {
+      const rows: RowData[] = [];
+      const totalRows = currentParseResult.rows.length;
+      const actualEndRow = Math.min(totalRows - 1, endRow);
+
+      for (let i = startRow; i <= actualEndRow; i++) {
+        const r = currentParseResult.rows[i];
+        if (r) {
+          rows.push({
+            cells: r.cells.map((c) => ({
+              value: c.value,
+              quoted: c.quoted,
+              start: c.start,
+              end: c.end,
+            })),
+            start: r.start,
+            end: r.end,
+          });
+        }
+      }
+
+      const msg: HostToWebviewMessage = {
+        type: 'rowsData',
+        startRow,
+        endRow: actualEndRow,
+        rows,
+      };
+
+      webviewPanel.webview.postMessage(msg);
+    };
+
     const changeDocumentSubscription = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document.uri.toString() === document.uri.toString()) {
-        sendTableData();
+        sendMeta();
       }
     });
 
@@ -84,7 +117,10 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
     webviewPanel.webview.onDidReceiveMessage(async (message: WebviewToHostMessage) => {
       switch (message.type) {
         case 'ready':
-          sendTableData();
+          sendMeta();
+          break;
+        case 'fetchRows':
+          sendRowsData(message.startRow, message.endRow);
           break;
         case 'saveConfig':
           await this.context.workspaceState.update(`gridConfig:${document.uri.toString()}`, message.config);

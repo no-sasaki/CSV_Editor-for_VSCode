@@ -6,7 +6,8 @@ describe('Protocol Type Tests', () => {
     const msg: HostToWebviewMessage = {
       type: 'init',
       data: {
-        rows: [],
+        totalRows: 0,
+        totalCols: 0,
         viewOrder: [],
         dialect: {
           delimiter: ',',
@@ -20,6 +21,7 @@ describe('Protocol Type Tests', () => {
           defaultRowHeight: 24,
           defaultColWidth: 100,
           colWidths: {},
+          rowHeights: {},
           showRowNumbers: true,
           wrapText: false,
         },
@@ -27,6 +29,8 @@ describe('Protocol Type Tests', () => {
     };
 
     expect(msg.type).toBe('init');
-    expect(msg.data.dialect.delimiter).toBe(',');
+    if (msg.type === 'init') {
+      expect(msg.data.dialect.delimiter).toBe(',');
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { SelectionState } from '../grid/selection';
-import { TableDataPayload } from '../../shared/protocol';
+import { TableMetaPayload, RowData } from '../../shared/protocol';
 import { Table } from '../../model/Table';
 
 export class FormulaBar {
@@ -11,14 +11,14 @@ export class FormulaBar {
     this.valueBox = valueBox;
   }
 
-  public update(data: TableDataPayload, selection: SelectionState): void {
+  public update(meta: TableMetaPayload, loadedRows: Map<number, RowData>, selection: SelectionState): void {
     const r = selection.focusRow;
     const c = selection.focusCol;
     const colLabel = Table.getColumnLabel(c);
     this.nameBox.textContent = `${colLabel}${r + 1}`;
 
-    const realRowIdx = data.viewOrder[r] ?? r;
-    const row = data.rows[realRowIdx];
+    const realRowIdx = meta.viewOrder[r] ?? r;
+    const row = loadedRows.get(realRowIdx);
     const cellVal = row && row.cells[c] ? row.cells[c].value : '';
     this.valueBox.textContent = cellVal;
   }

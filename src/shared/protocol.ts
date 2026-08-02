@@ -5,6 +5,7 @@ export interface GridConfig {
   defaultRowHeight: number;
   defaultColWidth: number;
   colWidths: { [colIndex: number]: number };
+  rowHeights: { [rowIndex: number]: number };
   showRowNumbers: boolean;
   wrapText: boolean;
 }
@@ -22,8 +23,10 @@ export interface RowData {
   end: number;
 }
 
-export interface TableDataPayload {
-  rows: RowData[];
+/** Webview 初期化・メタ情報ペイロード (全行データは含まず 1MB 未満) */
+export interface TableMetaPayload {
+  totalRows: number;
+  totalCols: number;
   viewOrder: number[];
   dialect: Dialect;
   diagnostics: Diagnostic[];
@@ -37,11 +40,12 @@ export interface SelectionStatePayload {
 }
 
 export type HostToWebviewMessage =
-  | { type: 'init'; data: TableDataPayload }
-  | { type: 'updateData'; data: TableDataPayload }
+  | { type: 'init'; data: TableMetaPayload }
+  | { type: 'rowsData'; startRow: number; endRow: number; rows: RowData[] }
   | { type: 'updateConfig'; config: GridConfig };
 
 export type WebviewToHostMessage =
   | { type: 'ready' }
+  | { type: 'fetchRows'; startRow: number; endRow: number }
   | { type: 'selectionChange'; selection: SelectionStatePayload }
   | { type: 'saveConfig'; config: GridConfig };

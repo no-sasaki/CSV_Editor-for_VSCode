@@ -90,6 +90,29 @@ export class Table {
   }
 
   /**
+   * CSV-KEY-001: 値が存在する最終行 × 最終列の交点を求める（空行・空列を除外）
+   */
+  public findLastContentCell(): { row: number; col: number } {
+    let lastRow = 0;
+    let lastCol = 0;
+
+    for (let r = 0; r < this.viewOrder.length; r++) {
+      const realRowIdx = this.viewOrder[r];
+      const row = this.parseResult.rows[realRowIdx];
+      if (!row) continue;
+
+      for (let c = 0; c < row.cells.length; c++) {
+        if (row.cells[c].value.trim() !== '') {
+          if (r > lastRow) lastRow = r;
+          if (c > lastCol) lastCol = c;
+        }
+      }
+    }
+
+    return { row: lastRow, col: lastCol };
+  }
+
+  /**
    * 列記号（A, B, ..., Z, AA, AB, ...）を生成する
    */
   public static getColumnLabel(colIndex: number): string {

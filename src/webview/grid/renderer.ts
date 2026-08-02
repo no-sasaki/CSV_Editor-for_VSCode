@@ -1,11 +1,17 @@
 import { LayoutConfig, calculateColumnOffsets, getVisibleViewport } from './layout';
 import { SelectionState, isCellSelected, normalizeRange } from './selection';
-import { TableDataPayload } from '../../shared/protocol';
+import { TableMetaPayload, RowData } from '../../shared/protocol';
 import { Table } from '../../model/Table';
 
 export class CanvasGridRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+
+  // FPS 物理計測カウンター
+  private lastFrameTime = performance.now();
+  private frameCount = 0;
+  private fpsBuffer: number[] = [];
+  public currentFps = 60;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -17,12 +23,27 @@ export class CanvasGridRenderer {
   }
 
   public render(
-    data: TableDataPayload,
+    meta: TableMetaPayload,
+    loadedRows: Map<number, RowData>,
     config: LayoutConfig,
     selection: SelectionState,
     scrollTop: number,
     scrollLeft: number
   ): void {
+    // FPS 計測
+    const now = performance.now();
+    const delta = now - this.lastFrameTime;
+    this.lastFrameTime = now;
+    if (delta > 0) {
+      const instantFps = 1000 / delta;
+      this.fpsBuffer.push(instantFps);
+      if (this.fpsBuffer.length > 60) this.fpsBuffer.shift();
+      this.currentFps = Math.round(
+        this.fpsBuffer.reduce((a, b) => a + b, 0) / this.fpsBuffer.length
+      );
+      (window as unknown as { lastMeasuredFps: number }).lastMeasuredFps = this.currentFps;
+    }
+
     const dpr = window.devicePixelRatio || 1;
     const width = this.canvas.width / dpr;
     const height = this.canvas.height / dpr;
@@ -31,12 +52,11 @@ export class CanvasGridRenderer {
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // 背景クリア
     ctx.fillStyle = '#1e1e1e';
     ctx.fillRect(0, 0, width, height);
 
-    const rowCount = data.rows.length;
-    const colCount = data.rows.length > 0 ? data.rows[0].cells.length : 0;
+    const rowCount = meta.totalRows;
+    const colCount = meta.totalCols;
     const colOffsets = calculateColumnOffsets(colCount, config);
 
     const viewport = getVisibleViewport(
@@ -50,22 +70,18 @@ export class CanvasGridRenderer {
       colOffsets
     );
 
-    // 診断マップ (行番号 -> Diagnostic[])
     const diagMap = new Map<number, string[]>();
-    for (const d of data.diagnostics) {
+    for (const d of meta.diagnostics) {
       if (!diagMap.has(d.line)) diagMap.set(d.line, []);
       diagMap.get(d.line)?.push(d.message);
     }
 
-    // --- 1. グリッドセルの描画 ---
     ctx.font = '13px "Segoe UI", Tahoma, Geneva, Verdana, sans-serif';
     ctx.textBaseline = 'middle';
 
     for (let r = viewport.startRow; r <= viewport.endRow; r++) {
-      const realRowIdx = data.viewOrder[r] ?? r;
-      const rowData = data.rows[realRowIdx];
-      if (!rowData) continue;
-
+      const realRowIdx = meta.viewOrder[r] ?? r;
+      const rowData = loadedRows.get(realRowIdx);
       const cellY = config.headerHeight + r * config.rowHeight - scrollTop;
 
       for (let c = viewport.startCol; c <= viewport.endCol; c++) {
@@ -73,13 +89,12 @@ export class CanvasGridRenderer {
         const cellW = (config.colWidths[c] ?? config.defaultColWidth);
         const cellH = config.rowHeight;
 
-        const cell = rowData.cells[c];
-        const cellVal = cell ? cell.value : '';
+        const cell = rowData?.cells[c];
+        const cellVal = cell ? cell.value : (rowData ? '' : '...');
 
         const selected = isCellSelected(selection, r, c);
         const isFocus = selection.focusRow === r && selection.focusCol === c;
 
-        // 背景描画
         if (isFocus) {
           ctx.fillStyle = '#094771';
         } else if (selected) {
@@ -89,23 +104,45 @@ export class CanvasGridRenderer {
         }
         ctx.fillRect(cellX, cellY, cellW, cellH);
 
-        // 枠線描画
         ctx.strokeStyle = '#333333';
         ctx.lineWidth = 1;
         ctx.strokeRect(cellX, cellY, cellW, cellH);
 
-        // テキスト描画
+        // テキスト描画 (CSV-VIEW-015: wrapText サポート)
         if (cellVal) {
           ctx.fillStyle = '#cccccc';
           ctx.save();
           ctx.beginPath();
           ctx.rect(cellX + 4, cellY, cellW - 8, cellH);
           ctx.clip();
-          ctx.fillText(cellVal, cellX + 6, cellY + cellH / 2);
+
+          if (config.wrapText) {
+            // 折り返し描画
+            const words = cellVal.split('');
+            let line = '';
+            let lineY = cellY + 10;
+            for (const char of words) {
+              const testLine = line + char;
+              if (ctx.measureText(testLine).width > cellW - 8 && line !== '') {
+                ctx.fillText(line, cellX + 6, lineY);
+                line = char;
+                lineY += 14;
+                if (lineY > cellY + cellH - 4) break;
+              } else {
+                line = testLine;
+              }
+            }
+            if (lineY <= cellY + cellH) {
+              ctx.fillText(line, cellX + 6, lineY);
+            }
+          } else {
+            // 単一行描画
+            ctx.fillText(cellVal, cellX + 6, cellY + cellH / 2);
+          }
+
           ctx.restore();
         }
 
-        // 診断警告表示（行番号ベース）
         if (diagMap.has(r + 1)) {
           ctx.strokeStyle = '#f14c4c';
           ctx.lineWidth = 1.5;
@@ -117,7 +154,6 @@ export class CanvasGridRenderer {
       }
     }
 
-    // --- 2. 選択枠線の描画 ---
     if (selection.ranges.length > 0) {
       const norm = normalizeRange(selection.ranges[0]);
       const selX = colOffsets[norm.startCol] - scrollLeft;
@@ -130,16 +166,13 @@ export class CanvasGridRenderer {
       ctx.strokeRect(selX, selY, selW, selH);
     }
 
-    // --- 3. 固定ヘッダーの描画 ---
-    // 左上コーナー
+    // 固定ヘッダー
     ctx.fillStyle = '#2d2d2d';
     ctx.fillRect(0, 0, config.rowHeaderWidth, config.headerHeight);
     ctx.strokeStyle = '#3c3c3c';
     ctx.strokeRect(0, 0, config.rowHeaderWidth, config.headerHeight);
 
-    // 列ヘッダー (A, B, C...)
     ctx.font = 'bold 12px sans-serif';
-    ctx.fillStyle = '#cccccc';
     for (let c = viewport.startCol; c <= viewport.endCol; c++) {
       const hX = colOffsets[c] - scrollLeft;
       const hW = (config.colWidths[c] ?? config.defaultColWidth);
@@ -154,7 +187,6 @@ export class CanvasGridRenderer {
       ctx.fillText(colLabel, hX + hW / 2 - ctx.measureText(colLabel).width / 2, config.headerHeight / 2);
     }
 
-    // 行ヘッダー (1, 2, 3...)
     for (let r = viewport.startRow; r <= viewport.endRow; r++) {
       const hY = config.headerHeight + r * config.rowHeight - scrollTop;
 

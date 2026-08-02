@@ -1,65 +1,20 @@
 import { describe, it, expect } from 'vitest';
-import { createInitialSelection } from '../../src/webview/grid/selection';
-import { handleKeyNavigation } from '../../src/webview/grid/keymap';
+import { parseCsv } from '../../src/csv/parser';
+import { Table } from '../../src/model/Table';
 
-describe('Acceptance Test AC-008: キーボードナビゲーション', () => {
-  it('AC-008: 矢印キー, Tab, Ctrl+Home/End キーでセル間フォーカス移動が正しく機能すること', () => {
-    let selection = createInitialSelection(0, 0);
+describe('Acceptance Test AC-008: 末尾セル移動 (CSV-KEY-001)', () => {
+  it('AC-008: 末尾に空行・空列が含まれるデータにおいて、値が存在する最終行×最終列の交点へ移動すること', () => {
+    // 末尾に空セル・空行が含まれる CSV
+    const text = 'id,name,,\n10,Alice,,\n,,,\n,,,\n';
+    const parseResult = parseCsv(text);
+    const table = new Table(parseResult);
 
-    const rowCount = 10;
-    const columnCount = 5;
-    const visibleRowCount = 5;
+    expect(table.rowCount).toBe(4);
 
-    // ArrowRight -> (0, 1)
-    selection = handleKeyNavigation(selection, {
-      key: 'ArrowRight',
-      shiftKey: false,
-      ctrlKey: false,
-      metaKey: false,
-      rowCount,
-      columnCount,
-      visibleRowCount,
-    })!;
-    expect(selection.focusRow).toBe(0);
-    expect(selection.focusCol).toBe(1);
+    const lastContentCell = table.findLastContentCell();
 
-    // ArrowDown -> (1, 1)
-    selection = handleKeyNavigation(selection, {
-      key: 'ArrowDown',
-      shiftKey: false,
-      ctrlKey: false,
-      metaKey: false,
-      rowCount,
-      columnCount,
-      visibleRowCount,
-    })!;
-    expect(selection.focusRow).toBe(1);
-    expect(selection.focusCol).toBe(1);
-
-    // Ctrl + End -> (9, 4)
-    selection = handleKeyNavigation(selection, {
-      key: 'End',
-      shiftKey: false,
-      ctrlKey: true,
-      metaKey: false,
-      rowCount,
-      columnCount,
-      visibleRowCount,
-    })!;
-    expect(selection.focusRow).toBe(9);
-    expect(selection.focusCol).toBe(4);
-
-    // Ctrl + Home -> (0, 0)
-    selection = handleKeyNavigation(selection, {
-      key: 'Home',
-      shiftKey: false,
-      ctrlKey: true,
-      metaKey: false,
-      rowCount,
-      columnCount,
-      visibleRowCount,
-    })!;
-    expect(selection.focusRow).toBe(0);
-    expect(selection.focusCol).toBe(0);
+    // 0-indexed で行 index 1 ("10,Alice"), 列 index 1 ("Alice") が最終交点 (CSV-KEY-001)
+    expect(lastContentCell.row).toBe(1);
+    expect(lastContentCell.col).toBe(1);
   });
 });

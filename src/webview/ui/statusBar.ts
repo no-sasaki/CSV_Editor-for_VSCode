@@ -1,5 +1,5 @@
 import { SelectionState, normalizeRange } from '../grid/selection';
-import { TableDataPayload } from '../../shared/protocol';
+import { TableMetaPayload } from '../../shared/protocol';
 
 export class StatusBar {
   private element: HTMLElement;
@@ -8,9 +8,9 @@ export class StatusBar {
     this.element = element;
   }
 
-  public update(data: TableDataPayload, selection: SelectionState): void {
-    const totalRows = data.rows.length;
-    const totalCols = data.rows.length > 0 ? data.rows[0].cells.length : 0;
+  public update(meta: TableMetaPayload, selection: SelectionState, fps = 60): void {
+    const totalRows = meta.totalRows;
+    const totalCols = meta.totalCols;
 
     let selInfo = 'セル選択なし';
     if (selection.ranges.length > 0) {
@@ -26,9 +26,9 @@ export class StatusBar {
       }
     }
 
-    const diagCount = data.diagnostics.length;
+    const diagCount = meta.diagnostics.length;
     const diagText = diagCount > 0 ? ` ⚠️ エラー・警告: ${diagCount}件` : '';
 
-    this.element.textContent = `${totalRows} 行 × ${totalCols} 列 | ${selInfo}${diagText} | UTF-8`;
+    this.element.textContent = `${totalRows} 行 × ${totalCols} 列 | ${selInfo}${diagText} | FPS: ${fps} | UTF-8`;
   }
 }

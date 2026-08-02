@@ -1,9 +1,13 @@
+import { RowData } from '../../shared/protocol';
+
 export interface LayoutConfig {
   rowHeight: number;
   headerHeight: number;
   rowHeaderWidth: number;
   defaultColWidth: number;
   colWidths: { [colIndex: number]: number };
+  rowHeights: { [rowIndex: number]: number };
+  wrapText: boolean;
 }
 
 export interface ViewportRange {
@@ -41,13 +45,11 @@ export function getVisibleViewport(
   config: LayoutConfig,
   colOffsets: number[]
 ): ViewportRange {
-  // 可視行の決定
   const contentHeight = canvasHeight - config.headerHeight;
   const startRow = Math.max(0, Math.floor(scrollTop / config.rowHeight));
   const visibleRowCount = Math.ceil(contentHeight / config.rowHeight) + 1;
   const endRow = Math.min(rowCount - 1, startRow + visibleRowCount);
 
-  // 可視列の決定
   const visibleLeft = scrollLeft + config.rowHeaderWidth;
   const visibleRight = visibleLeft + canvasWidth - config.rowHeaderWidth;
 
@@ -103,4 +105,28 @@ export function hitTestCell(
   if (col === -1) return null;
 
   return { row, col };
+}
+
+/**
+ * CSV-VIEW-011: 列境界のダブルクリック等による列幅自動最適化 (純粋関数)
+ */
+export function autoFitColumnWidth(
+  colIndex: number,
+  rows: RowData[],
+  ctx: CanvasRenderingContext2D,
+  minWidth = 50,
+  maxWidth = 400
+): number {
+  ctx.font = '13px "Segoe UI", Tahoma, Geneva, Verdana, sans-serif';
+  let maxW = minWidth;
+
+  for (const r of rows) {
+    const cell = r.cells[colIndex];
+    if (cell && cell.value) {
+      const textW = ctx.measureText(cell.value).width + 16;
+      if (textW > maxW) maxW = textW;
+    }
+  }
+
+  return Math.min(maxWidth, Math.max(minWidth, Math.ceil(maxW)));
 }
