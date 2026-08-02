@@ -51,4 +51,13 @@ export type WebviewToHostMessage =
   | { type: 'ready' }
   | { type: 'fetchRows'; startRow: number; endRow: number }
   | { type: 'selectionChange'; selection: SelectionStatePayload }
-  | { type: 'saveConfig'; config: GridConfig };
+  | { type: 'saveConfig'; config: GridConfig }
+  | { type: 'editCells'; params: { viewRowIndex: number; colIndex: number; newValue: string }[] }
+  | { type: 'clearCells'; params: { viewRowIndex: number; colIndex: number }[] }
+  | { type: 'insertRows'; params: { viewRowIndex: number; position: 'above' | 'below'; count: number } }
+  | { type: 'deleteRows'; params: { viewRowIndices: number[] } }
+  | { type: 'moveRows'; params: { viewRowIndices: number[]; targetViewRowIndex: number } }
+  | { type: 'insertCols'; params: { colIndex: number; position: 'left' | 'right'; count: number } }
+  | { type: 'deleteCols'; params: { colIndices: number[] } }
+  | { type: 'moveCols'; params: { colIndices: number[]; targetColIndex: number } }
+  | { type: 'paste'; params: { startViewRowIndex: number; startColIndex: number; pasteData: string[][]; expandRowsAndCols?: boolean } };

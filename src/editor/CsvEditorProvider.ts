@@ -1,9 +1,20 @@
 import * as vscode from 'vscode';
 import { checkFileSizeLimit } from './sizeGuard';
 import { parseCsv, ParseResult } from '../csv/parser';
-import { incrementalReparse, TextChangeRange } from '../model/reparse';
+import { applyContentChanges } from '../model/reparse';
 import { buildMetaPayload } from './payloadBuilder';
 import { RowData, GridConfig, HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
+import { Table } from '../model/Table';
+import { PureTextEdit } from '../model/operations/types';
+import { editCells } from '../model/operations/editCells';
+import { clearCells } from '../model/operations/clearCells';
+import { insertRows } from '../model/operations/insertRows';
+import { deleteRows } from '../model/operations/deleteRows';
+import { moveRows } from '../model/operations/moveRows';
+import { insertCols } from '../model/operations/insertCols';
+import { deleteCols } from '../model/operations/deleteCols';
+import { moveCols } from '../model/operations/moveCols';
+import { paste } from '../model/operations/paste';
 
 export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
   public static readonly viewType = 'popos.csvEditor';
@@ -92,17 +103,7 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
     const changeDocumentSubscription = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document.uri.toString() === document.uri.toString()) {
         const fullText = document.getText();
-        if (e.contentChanges.length === 1) {
-          const change = e.contentChanges[0];
-          const changeRange: TextChangeRange = {
-            startOffset: change.rangeOffset,
-            oldEndOffset: change.rangeOffset + change.rangeLength,
-            newText: change.text,
-          };
-          currentParseResult = incrementalReparse(currentParseResult, fullText, changeRange);
-        } else {
-          currentParseResult = parseCsv(fullText);
-        }
+        currentParseResult = applyContentChanges(currentParseResult, fullText, e.contentChanges);
         sendMeta();
       }
     });
@@ -111,7 +112,31 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       changeDocumentSubscription.dispose();
     });
 
+    const applyPureEdits = async (edits: PureTextEdit[]) => {
+      if (edits.length === 0) return;
+      const workspaceEdit = new vscode.WorkspaceEdit();
+      for (const edit of edits) {
+        const startPos = document.positionAt(edit.startOffset);
+        const endPos = document.positionAt(edit.endOffset);
+        workspaceEdit.replace(document.uri, new vscode.Range(startPos, endPos), edit.newText);
+      }
+      await vscode.workspace.applyEdit(workspaceEdit);
+    };
+
+    const getOriginalText = (start: number, end: number) => {
+      return document.getText().substring(start, end);
+    };
+
     webviewPanel.webview.onDidReceiveMessage(async (message: WebviewToHostMessage) => {
+      // メッセージごとに一度だけテキストを取得するための遅延評価
+      let memoizedText: string | null = null;
+      const getOriginalTextMemoized = (start: number, end: number) => {
+        if (memoizedText === null) {
+          memoizedText = document.getText();
+        }
+        return memoizedText.substring(start, end);
+      };
+
       switch (message.type) {
         case 'ready':
           sendMeta();
@@ -121,6 +146,33 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
           break;
         case 'saveConfig':
           await this.context.workspaceState.update(`gridConfig:${document.uri.toString()}`, message.config);
+          break;
+        case 'editCells':
+          await applyPureEdits(editCells(new Table(currentParseResult), message.params));
+          break;
+        case 'clearCells':
+          await applyPureEdits(clearCells(new Table(currentParseResult), message.params));
+          break;
+        case 'insertRows':
+          await applyPureEdits(insertRows(new Table(currentParseResult), message.params));
+          break;
+        case 'deleteRows':
+          await applyPureEdits(deleteRows(new Table(currentParseResult), message.params));
+          break;
+        case 'moveRows':
+          await applyPureEdits(moveRows(new Table(currentParseResult), message.params, getOriginalTextMemoized));
+          break;
+        case 'insertCols':
+          await applyPureEdits(insertCols(new Table(currentParseResult), message.params));
+          break;
+        case 'deleteCols':
+          await applyPureEdits(deleteCols(new Table(currentParseResult), message.params));
+          break;
+        case 'moveCols':
+          await applyPureEdits(moveCols(new Table(currentParseResult), message.params, getOriginalTextMemoized));
+          break;
+        case 'paste':
+          await applyPureEdits(paste(new Table(currentParseResult), message.params));
           break;
       }
     });

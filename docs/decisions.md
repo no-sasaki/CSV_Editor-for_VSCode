@@ -47,3 +47,8 @@
   - 現在この挙動で実害（データ破壊）が発生しないのは、**ADR-2（外科的編集方針）** に基づき、セルの編集時にファイル全体の再シリアライズを行わず、編集セルのソース範囲 `[cell.start, cell.end)` のみテキスト上で局所置換する設計をとっているためである。
   - **M3 以降の編集・保存処理において、全体再シリアライズを行う処理を万一導入した場合、未編集行の不正データが意図せず変化してデータ破壊につながるリスクがある**。このため、必ず ADR-2 の局所テキスト置換を厳守しなければならない。
 影響: `test/unit/serializer.test.ts`, `src/csv/serializer.ts`, `src/model/reparse.ts`
+
+## 2026-08-02  moveCols / moveRows の「右へ移動」時の target 調整
+判断: UI 側 (Webview 内のヘルパー) で、「指定列/行を右/下へ移動する」機能を提供する際、`targetIndex` を `元のIndex + 2` として渡す（または専用ラッパ `moveColsRight` 等を用意する）仕様とする。
+理由: `moveCols` / `moveRows` における `targetIndex` は「その Index の要素の『前』に挿入する」という意味である。そのため、例えば Index `1` の要素を右（Index `2` の位置）へ動かしたい場合、単に `targetIndex: 2` と指定すると「Index `2` の前」＝「Index `1` と `2` の間」＝ 元の位置となり、無操作 (no-op) になってしまうため。
+影響: `src/webview/` 内の UI イベントハンドラおよび `src/model/operations/moveCols.ts` / `moveRows.ts` の仕様解釈。

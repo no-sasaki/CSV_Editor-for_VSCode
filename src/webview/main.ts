@@ -6,6 +6,8 @@ import { CanvasGridRenderer } from './grid/renderer';
 import { AccessibilityManager } from './ui/a11y';
 import { StatusBar } from './ui/statusBar';
 import { FormulaBar } from './ui/formulaBar';
+import { CellEditor } from './ui/cellEditor';
+import { ContextMenu } from './ui/contextMenu';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewToHostMessage): void;
@@ -91,6 +93,32 @@ const a11y = new AccessibilityManager(canvasContainer);
 const statusBar = new StatusBar(statusBarDiv);
 const formulaBar = new FormulaBar(nameBox, valueBox);
 
+const cellEditor = new CellEditor(
+  canvasContainer,
+  (row, col, newValue, moveDir) => {
+    vscode.postMessage({
+      type: 'editCells',
+      params: [{ viewRowIndex: row, colIndex: col, newValue }],
+    });
+    
+    // 確定後の移動
+    if (tableMeta) {
+      if (moveDir === 'down' && row + 1 < tableMeta.totalRows) {
+        selection = selectCell(row + 1, col);
+      } else if (moveDir === 'right' && col + 1 < tableMeta.totalCols) {
+        selection = selectCell(row, col + 1);
+      }
+      render();
+    }
+    canvas.focus();
+  },
+  () => {
+    canvas.focus();
+  }
+);
+
+const contextMenu = new ContextMenu(document.body);
+
 const offscreenCanvas = document.createElement('canvas');
 const offscreenCtx = offscreenCanvas.getContext('2d')!;
 
@@ -143,6 +171,22 @@ canvasContainer.addEventListener('wheel', (e: WheelEvent) => {
   render();
 }, { passive: false });
 
+function startEditingCurrentCell(selectAll: boolean, initialValue?: string) {
+  if (!tableMeta) return;
+  const row = selection.focusRow;
+  const col = selection.focusCol;
+  const rowData = loadedRows.get(row);
+  const cellValue = rowData && col < rowData.cells.length ? rowData.cells[col].value : '';
+
+  const colOffsets = calculateColumnOffsets(tableMeta.totalCols, layoutConfig);
+  const x = colOffsets[col] - scrollLeft + layoutConfig.rowHeaderWidth;
+  const y = row * layoutConfig.rowHeight - scrollTop + layoutConfig.headerHeight;
+  const width = layoutConfig.colWidths[col] ?? layoutConfig.defaultColWidth;
+  const height = layoutConfig.rowHeight;
+
+  cellEditor.startEdit(row, col, initialValue !== undefined ? initialValue : cellValue, x, y, width, height, selectAll);
+}
+
 // CSV-VIEW-011 / 014 ダブルクリック自動最適化ハンドラ
 canvasContainer.addEventListener('dblclick', (e: MouseEvent) => {
   if (!tableMeta) return;
@@ -178,6 +222,22 @@ canvasContainer.addEventListener('dblclick', (e: MouseEvent) => {
   }
 });
 
+canvasContainer.addEventListener('dblclick', (e: MouseEvent) => {
+  if (!tableMeta || cellEditor.active) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  const colOffsets = calculateColumnOffsets(tableMeta.totalCols, layoutConfig);
+  const hit = hitTestCell(x, y, scrollTop, scrollLeft, tableMeta.totalRows, tableMeta.totalCols, layoutConfig, colOffsets);
+  
+  if (hit) {
+    selection = selectCell(hit.row, hit.col);
+    render();
+    startEditingCurrentCell(true);
+  }
+});
+
 function saveConfig(): void {
   vscode.postMessage({
     type: 'saveConfig',
@@ -205,12 +265,121 @@ canvasContainer.addEventListener('mousedown', (e: MouseEvent) => {
 
   if (hit) {
     isMouseDown = true;
-    if (e.shiftKey) {
-      selection = expandSelection(selection, hit.row, hit.col);
+    
+    // 右クリック時は選択のみ行い、あとでコンテキストメニューを出す
+    if (e.button === 2) {
+      if (!isCellSelected(selection, hit.row, hit.col)) {
+        selection = selectCell(hit.row, hit.col);
+      }
     } else {
-      selection = selectCell(hit.row, hit.col);
+      if (e.shiftKey) {
+        selection = expandSelection(selection, hit.row, hit.col);
+      } else {
+        selection = selectCell(hit.row, hit.col);
+      }
     }
     render();
+  }
+});
+
+function isCellSelected(sel: SelectionState, r: number, c: number): boolean {
+  for (const range of sel.ranges) {
+    if (r >= range.startRow && r <= range.endRow && c >= range.startCol && c <= range.endCol) {
+      return true;
+    }
+  }
+  return false;
+}
+
+canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
+  e.preventDefault();
+  if (!tableMeta) return;
+
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  const colOffsets = calculateColumnOffsets(tableMeta.totalCols, layoutConfig);
+  const hit = hitTestCell(x, y, scrollTop, scrollLeft, tableMeta.totalRows, tableMeta.totalCols, layoutConfig, colOffsets);
+
+  if (hit) {
+    // ヘッダー領域の判定
+    const isRowHeader = x < layoutConfig.rowHeaderWidth;
+    const isColHeader = y < layoutConfig.headerHeight;
+
+    const items = [];
+    
+    // 行ヘッダー上の右クリック
+    if (isRowHeader && !isColHeader) {
+      items.push({
+        label: '行を上に挿入',
+        action: () => vscode.postMessage({ type: 'insertRows', params: { viewRowIndex: hit.row, position: 'above', count: 1 } })
+      });
+      items.push({
+        label: '行を下に挿入',
+        action: () => vscode.postMessage({ type: 'insertRows', params: { viewRowIndex: hit.row, position: 'below', count: 1 } })
+      });
+      items.push({
+        label: '行を削除',
+        action: () => {
+          // 選択範囲に含まれる行をすべて削除
+          const rowsToDelete = new Set<number>();
+          for (const range of selection.ranges) {
+            for (let r = range.startRow; r <= range.endRow; r++) rowsToDelete.add(r);
+          }
+          vscode.postMessage({ type: 'deleteRows', params: { viewRowIndices: Array.from(rowsToDelete) } });
+        }
+      });
+    } else if (isColHeader && !isRowHeader) {
+      items.push({
+        label: '列を左に挿入',
+        action: () => vscode.postMessage({ type: 'insertCols', params: { colIndex: hit.col, position: 'left', count: 1 } })
+      });
+      items.push({
+        label: '列を右に挿入',
+        action: () => vscode.postMessage({ type: 'insertCols', params: { colIndex: hit.col, position: 'right', count: 1 } })
+      });
+      items.push({
+        label: '列を削除',
+        action: () => {
+          const colsToDelete = new Set<number>();
+          for (const range of selection.ranges) {
+            for (let c = range.startCol; c <= range.endCol; c++) colsToDelete.add(c);
+          }
+          vscode.postMessage({ type: 'deleteCols', params: { colIndices: Array.from(colsToDelete) } });
+        }
+      });
+      // ユーザー指摘2: moveCols の右移動には薄いラッパとして + 2 を渡す必要がある。
+      // (ここでは簡単にメニューだけ追加しておく。実際はドラッグなどから呼ばれる)
+      items.push({
+        label: '列を左へ移動',
+        action: () => vscode.postMessage({ type: 'moveCols', params: { colIndices: [hit.col], targetColIndex: hit.col - 1 } })
+      });
+      items.push({
+        label: '列を右へ移動',
+        action: () => vscode.postMessage({ type: 'moveCols', params: { colIndices: [hit.col], targetColIndex: hit.col + 2 } })
+      });
+    } else {
+      // 通常セルのコンテキストメニュー
+      items.push({
+        label: 'セルをクリア',
+        action: () => {
+          const clearParams = [];
+          for (const range of selection.ranges) {
+            for (let r = range.startRow; r <= range.endRow; r++) {
+              for (let c = range.startCol; c <= range.endCol; c++) {
+                clearParams.push({ viewRowIndex: r, colIndex: c });
+              }
+            }
+          }
+          vscode.postMessage({ type: 'clearCells', params: clearParams });
+        }
+      });
+    }
+
+    if (items.length > 0) {
+      contextMenu.show(e.clientX, e.clientY, items);
+    }
   }
 });
 
@@ -235,7 +404,7 @@ window.addEventListener('mouseup', () => {
 });
 
 window.addEventListener('keydown', (e: KeyboardEvent) => {
-  if (!tableMeta) return;
+  if (!tableMeta || cellEditor.active) return;
 
   const visibleRowCount = Math.floor((canvasContainer.clientHeight - layoutConfig.headerHeight) / layoutConfig.rowHeight);
 
@@ -271,7 +440,54 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
 
     fetchVisibleRowsIfNeeded();
     render();
+  } else if (e.key === 'Enter' || e.key === 'F2') {
+    e.preventDefault();
+    startEditingCurrentCell(true);
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    const clearParams: { viewRowIndex: number; colIndex: number }[] = [];
+    for (const range of selection.ranges) {
+      for (let r = range.startRow; r <= range.endRow; r++) {
+        for (let c = range.startCol; c <= range.endCol; c++) {
+          clearParams.push({ viewRowIndex: r, colIndex: c });
+        }
+      }
+    }
+    vscode.postMessage({
+      type: 'clearCells',
+      params: clearParams,
+    });
+  } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    // 直接入力開始
+    startEditingCurrentCell(false, e.key);
+    e.preventDefault();
   }
+});
+
+window.addEventListener('paste', (e: ClipboardEvent) => {
+  if (cellEditor.active || !tableMeta) return;
+  e.preventDefault();
+  
+  const text = e.clipboardData?.getData('text/plain');
+  if (!text) return;
+
+  const rows = text.split(/\r?\n/);
+  // 最後が空行で終わる場合は削る (Excel等からコピーした際の末尾改行)
+  if (rows.length > 0 && rows[rows.length - 1] === '') {
+    rows.pop();
+  }
+
+  const pasteData = rows.map(r => r.split('\t'));
+
+  vscode.postMessage({
+    type: 'paste',
+    params: {
+      startViewRowIndex: selection.focusRow,
+      startColIndex: selection.focusCol,
+      pasteData,
+      expandRowsAndCols: true
+    }
+  });
 });
 
 window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) => {

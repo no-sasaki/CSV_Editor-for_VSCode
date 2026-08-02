@@ -10,6 +10,34 @@ export interface TextChangeRange {
   newText: string;
 }
 
+export interface ContentChange {
+  rangeOffset: number;
+  rangeLength: number;
+  text: string;
+}
+
+/**
+ * 複数・単一の変更を受け取り、適切な再パース経路（インクリメンタルまたは全体再パース）を選択する。
+ */
+export function applyContentChanges(
+  oldResult: ParseResult,
+  fullText: string,
+  changes: readonly ContentChange[]
+): ParseResult {
+  if (changes.length === 1) {
+    const change = changes[0];
+    const changeRange: TextChangeRange = {
+      startOffset: change.rangeOffset,
+      oldEndOffset: change.rangeOffset + change.rangeLength,
+      newText: change.text,
+    };
+    return incrementalReparse(oldResult, fullText, changeRange);
+  } else {
+    // 複数変更（一括置換・貼り付け・複数行削除など）の場合は全体再パースにフォールバック
+    return parseCsv(fullText, oldResult.dialect);
+  }
+}
+
 /**
  * ADR-4 / ADR-8: テキスト変更に対してインクリメンタル（差分）再パースを行う
  * ADR-8 により Cell の start/end は行頭相対オフセット。

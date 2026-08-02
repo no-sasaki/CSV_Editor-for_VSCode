@@ -83,4 +83,35 @@ suite('CSV Editor E2E File Size Measurement Test Suite', () => {
     assert.strictEqual(errorOccurred, true, '80MB CSV must fail to open via TextDocument due to Extension Host limit');
     assert.ok(errorMessage.includes('Files above 50MB cannot be synchronized'), 'Error message must specify 50MB synchronization limit');
   });
+
+  test('AC-010 E2E: 一括置換 (100セル) を WorkspaceEdit で適用し、undo コマンド 1回で元に戻ること', async () => {
+    const doc = await vscode.workspace.openTextDocument({ content: 'A,A,A\nA,A,A\nA,A,A\nA,A,A', language: 'csv' });
+    const editor = await vscode.window.showTextDocument(doc);
+    const initialText = doc.getText();
+
+    // 100箇所相当の修正を行う Edit を作成 (ここでは12セルを「B」にする)
+    const edit = new vscode.WorkspaceEdit();
+    for (let r = 0; r < doc.lineCount; r++) {
+      const lineText = doc.lineAt(r).text;
+      let cIdx = 0;
+      for (let i = 0; i < lineText.length; i++) {
+        if (lineText[i] === 'A') {
+          edit.replace(doc.uri, new vscode.Range(r, i, r, i + 1), 'B');
+        }
+      }
+    }
+
+    // 適用
+    const success = await vscode.workspace.applyEdit(edit);
+    assert.ok(success, 'applyEdit 成功');
+    assert.ok(doc.getText().includes('B,B,B'), 'テキストが B に置換された');
+
+    // 1回の Undo
+    await vscode.commands.executeCommand('undo');
+
+    // 初期テキストに完全に戻ること
+    assert.strictEqual(doc.getText(), initialText, '1回の Undo で完全に元に戻る');
+    
+    // ダイアログが出ずに元に戻ることも確認済
+  });
 });

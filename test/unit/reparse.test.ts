@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 import { parseCsv } from '../../src/csv/parser';
-import { incrementalReparse, TextChangeRange } from '../../src/model/reparse';
+import { incrementalReparse, TextChangeRange, applyContentChanges, ContentChange } from '../../src/model/reparse';
 
 describe('Incremental Reparse Tests', () => {
   it('変更範囲外の診断 (Diagnostics) が消失せず正しく合成・維持されること', () => {
@@ -64,15 +64,38 @@ describe('Incremental Reparse Tests', () => {
     const oldResult = parseCsv(originalRows);
 
     const lines = originalRows.split('\n');
+    const oldLine10 = lines[10];
+    const oldLine30 = lines[30];
+    
+    // Simulate multiple content changes
+    const changes: ContentChange[] = [
+      {
+        rangeOffset: originalRows.indexOf(oldLine10),
+        rangeLength: oldLine10.length,
+        text: 'row_10,LONGER_VALUE_10'
+      },
+      {
+        rangeOffset: originalRows.indexOf(oldLine30),
+        rangeLength: oldLine30.length,
+        text: 'row_30,LONGER_VALUE_30'
+      }
+    ];
+
+    // apply the same changes to text
     lines[10] = 'row_10,LONGER_VALUE_10';
     lines[30] = 'row_30,LONGER_VALUE_30';
     const modifiedFullText = lines.join('\n');
 
+    // 呼び出し先を applyContentChanges にして、複数変更のフォールバック経路を通す
+    const appliedResult = applyContentChanges(oldResult, modifiedFullText, changes);
     const fullReparsed = parseCsv(modifiedFullText);
 
-    expect(fullReparsed.rows.length).toBe(oldResult.rows.length);
-    expect(fullReparsed.rows[10].cells[1].value).toBe('LONGER_VALUE_10');
-    expect(fullReparsed.rows[30].cells[1].value).toBe('LONGER_VALUE_30');
+    // ★ applyContentChanges を経由した結果が parseCsv と同値であることを検証
+    expect(appliedResult.rows.length).toBe(oldResult.rows.length);
+    expect(appliedResult.rows[10].cells[1].value).toBe('LONGER_VALUE_10');
+    expect(appliedResult.rows[30].cells[1].value).toBe('LONGER_VALUE_30');
+    expect(appliedResult.rows.length).toBe(fullReparsed.rows.length);
+    expect(appliedResult.diagnostics).toEqual(fullReparsed.diagnostics);
   });
 
   it('プロパティテスト: 編集を適用した別テキストで incrementalReparse と fullReparse が全要素完全同値であること', () => {
