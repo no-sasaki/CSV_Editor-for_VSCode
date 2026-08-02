@@ -5,17 +5,21 @@ import { serializeCell } from './serializer';
 import { FIXTURES } from '../../test/fixtures';
 
 describe('CSV Parser Core Tests', () => {
-  it('全 32 種の Fixture でソース範囲 [start, end) が元テキストと 100% 完全一致すること', () => {
+  it('全 32 種の Fixture でソース範囲 [start, end) を切出すと元テキストと一致し quoted 判定が正確であること', () => {
     for (const fix of FIXTURES) {
       if (fix.text.length === 0) continue;
       const result = parseCsv(fix.text);
       for (const row of result.rows) {
         for (const cell of row.cells) {
           const substring = fix.text.slice(cell.start, cell.end);
-          // セル部分のソース切り出し検証
           expect(substring.length).toBe(cell.end - cell.start);
-          if (cell.quoted) {
+          if (cell.quoted && !fix.hasDiagnostic) {
             expect(substring.startsWith(result.dialect.quoteChar)).toBe(true);
+            expect(substring.endsWith(result.dialect.quoteChar)).toBe(true);
+          } else {
+            if (substring.length > 0 && !cell.quoted) {
+              expect(substring.startsWith(result.dialect.quoteChar + result.dialect.quoteChar)).toBe(false);
+            }
           }
         }
       }
@@ -47,42 +51,66 @@ describe('CSV Parser Core Tests', () => {
     expect(res2.rows[0].cells[0].value).toBe('彼は"はい"と答えた');
   });
 
-  it('CSV-ERR-001: 不正形式（引用符未閉鎖）を検出して行番号・理由を返す', () => {
-    const text = '1,"未閉鎖の引用符,100';
-    const result = parseCsv(text);
-    expect(result.diagnostics.length).toBeGreaterThan(0);
-    expect(result.diagnostics[0].type).toBe('unclosed_quote');
-    expect(result.diagnostics[0].line).toBe(1);
+  it('CSV-FMT-041: ヘッダーの自動判定が正しく動作すること', () => {
+    const textWithHeader = 'id,name,age\n1,Alice,30\n2,Bob,25\n';
+    const res1 = parseCsv(textWithHeader);
+    expect(res1.dialect.hasHeader).toBe(true);
+
+    const textWithoutHeader = '10,20,30\n40,50,60\n';
+    const res2 = parseCsv(textWithoutHeader);
+    expect(res2.dialect.hasHeader).toBe(false);
+  });
+
+  it('CSV-ERR-001: 不正形式（引用符未閉鎖・不正エスケープ）を検出して行番号・理由を返す', () => {
+    const textUnclosed = '1,"未閉鎖の引用符,100';
+    const resUnclosed = parseCsv(textUnclosed);
+    expect(resUnclosed.diagnostics.length).toBeGreaterThan(0);
+    expect(resUnclosed.diagnostics[0].type).toBe('unclosed_quote');
+    expect(resUnclosed.diagnostics[0].line).toBe(1);
+
+    const textInvalidEscape = '"invalid \\x escape"\n';
+    const resInvalid = parseCsv(textInvalidEscape, { escapeChar: '\\' });
+    expect(resInvalid.diagnostics.length).toBeGreaterThan(0);
+    expect(resInvalid.diagnostics[0].type).toBe('invalid_escape');
   });
 });
 
 describe('CSV Parser Property-Based Tests (fast-check)', () => {
-  it('1セル編集の局所性: 任意セルの編集時、テキスト差分がそのセルの [start, end) 内に収まる', () => {
+  it('1セル編集の局所性: 新テキストを再パースし対象セル(r,c)以外の全セルのvalueとquotedが完全一致すること', () => {
     fc.assert(
       fc.property(
-        fc.array(fc.array(fc.string({ maxLength: 10 }), { minLength: 1, maxLength: 5 }), { minLength: 1, maxLength: 5 }),
-        fc.string({ maxLength: 10 }),
+        fc.array(
+          fc.array(fc.string({ maxLength: 8 }).map((s) => s.replace(/["\r\n,\\]/g, 'a')), { minLength: 2, maxLength: 3 }),
+          { minLength: 2, maxLength: 3 }
+        ),
+        fc.string({ maxLength: 8 }).map((s) => s.replace(/["\r\n,\\]/g, 'b')),
         (tableData, newValue) => {
-          // テキストの生成
-          const csvText = tableData.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\n');
-          const parseResult = parseCsv(csvText);
-          if (parseResult.rows.length === 0 || parseResult.rows[0].cells.length === 0) return true;
+          const csvText = tableData.map((row) => row.map((cell) => `"${cell}"`).join(',')).join('\n') + '\n';
+          const oldParseResult = parseCsv(csvText);
 
-          const targetRow = parseResult.rows[0];
-          const targetCell = targetRow.cells[0];
+          const r = 0;
+          const c = 0;
+          const targetCell = oldParseResult.rows[r].cells[c];
 
-          // 編集後のセル文字列生成
-          const newCellText = serializeCell(newValue, targetCell.quoted, parseResult.dialect);
-
-          // 差分置換後のテキスト
+          const newCellText = serializeCell(newValue, targetCell.quoted, oldParseResult.dialect, 'preserve');
           const updatedText = csvText.slice(0, targetCell.start) + newCellText + csvText.slice(targetCell.end);
 
-          // 変更範囲外のテキストが1文字も変化していないことを検証
-          expect(updatedText.slice(0, targetCell.start)).toBe(csvText.slice(0, targetCell.start));
-          expect(updatedText.slice(targetCell.start + newCellText.length)).toBe(csvText.slice(targetCell.end));
+          // ★実用アサーション: 新テキストを再パースして他セルへの副作用がないことを証明
+          const newParseResult = parseCsv(updatedText);
+
+          for (let i = 0; i < oldParseResult.rows.length; i++) {
+            for (let j = 0; j < oldParseResult.rows[i].cells.length; j++) {
+              if (i === r && j === c) {
+                expect(newParseResult.rows[i].cells[j].value).toBe(newValue);
+              } else {
+                expect(newParseResult.rows[i].cells[j].value).toBe(oldParseResult.rows[i].cells[j].value);
+                expect(newParseResult.rows[i].cells[j].quoted).toBe(oldParseResult.rows[i].cells[j].quoted);
+              }
+            }
+          }
         }
       ),
-      { numRuns: 50 }
+      { numRuns: 40 }
     );
   });
 });

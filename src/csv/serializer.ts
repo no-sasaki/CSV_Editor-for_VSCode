@@ -1,25 +1,44 @@
 import { Dialect, DEFAULT_DIALECT } from './dialect';
 
+export type QuoteMode = 'preserve' | 'as-needed' | 'always' | 'never';
+
 /**
- * 1つのセル値を指定された Dialect および quoted フラグに従ってテキスト断片（ソース置換用）へシリアライズする
+ * 1つのセル値を指定された Dialect および QuoteMode に従ってシリアライズする (CSV-FMT-013 / limitations.md L-5)
  */
 export function serializeCell(
   value: string,
   quoted: boolean,
-  dialect: Dialect = DEFAULT_DIALECT
+  dialect: Dialect = DEFAULT_DIALECT,
+  quoteMode: QuoteMode = 'preserve'
 ): string {
   const { delimiter, quoteChar, escapeChar } = dialect;
 
-  // 区切り文字、引用符、改行文字が含まれている場合は強制的に引用符で囲む
+  if (quoteChar.length === 0 || quoteMode === 'never') {
+    return value;
+  }
+
+  // 区切り文字、引用符、改行文字が含まれている場合は CSV 形式維持のために引用必須
   const mustQuote =
     value.includes(delimiter) ||
     value.includes('\n') ||
     value.includes('\r') ||
-    (quoteChar.length > 0 && value.includes(quoteChar));
+    value.includes(quoteChar);
 
-  const shouldQuote = quoted || mustQuote;
+  let shouldQuote = false;
+  switch (quoteMode) {
+    case 'always':
+      shouldQuote = true;
+      break;
+    case 'as-needed':
+      shouldQuote = mustQuote;
+      break;
+    case 'preserve':
+    default:
+      shouldQuote = quoted || mustQuote;
+      break;
+  }
 
-  if (!shouldQuote || quoteChar.length === 0) {
+  if (!shouldQuote) {
     return value;
   }
 
@@ -28,7 +47,7 @@ export function serializeCell(
   if (escapeChar === '\\') {
     escapedValue = value.replace(new RegExp(`\\\\|${escapeRegExp(quoteChar)}`, 'g'), (m) => `\\${m}`);
   } else {
-    // デフォルト: 重複エスケープ (例: " -> "")
+    // 重複エスケープ (例: " -> "")
     escapedValue = value.replace(new RegExp(escapeRegExp(quoteChar), 'g'), `${quoteChar}${quoteChar}`);
   }
 
@@ -41,9 +60,10 @@ export function serializeCell(
 export function serializeRow(
   cells: { value: string; quoted: boolean }[],
   dialect: Dialect = DEFAULT_DIALECT,
-  lineEnding?: string
+  lineEnding?: string,
+  quoteMode: QuoteMode = 'preserve'
 ): string {
-  const serializedCells = cells.map((cell) => serializeCell(cell.value, cell.quoted, dialect));
+  const serializedCells = cells.map((cell) => serializeCell(cell.value, cell.quoted, dialect, quoteMode));
   const rowStr = serializedCells.join(dialect.delimiter);
   return rowStr + (lineEnding !== undefined ? lineEnding : dialect.lineEnding);
 }

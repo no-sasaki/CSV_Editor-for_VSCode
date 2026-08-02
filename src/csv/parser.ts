@@ -1,5 +1,5 @@
 import { Dialect, detectDialect } from './dialect';
-import { Diagnostic, createUnclosedQuoteDiagnostic, createColumnMismatchDiagnostic } from './diagnostics';
+import { Diagnostic, createUnclosedQuoteDiagnostic, createInvalidEscapeDiagnostic, createColumnMismatchDiagnostic } from './diagnostics';
 
 export interface Cell {
   /** エスケープ解除後のセル値 */
@@ -83,7 +83,7 @@ export function parseCsv(text: string, customDialect?: Partial<Dialect>): ParseR
       continue;
     }
 
-    // セルのパース開始
+    // セルのパース開始: 引用符で開始されている場合
     if (quoteChar.length > 0 && text.startsWith(quoteChar, pos)) {
       cellQuoted = true;
       pos += quoteChar.length;
@@ -92,17 +92,21 @@ export function parseCsv(text: string, customDialect?: Partial<Dialect>): ParseR
       const doubleQuoteStr = quoteChar + quoteChar;
 
       while (pos < textLen) {
-        // バックスラッシュエスケープ (例: \\" または \\\\)
-        if (escapeChar === '\\' && text[pos] === '\\' && pos + 1 < textLen) {
-          if (text[pos + 1] === '\\') {
-            cellValue += '\\';
-            pos += 2;
-            continue;
-          }
-          if (text[pos + 1] === quoteChar) {
-            cellValue += quoteChar;
-            pos += 2;
-            continue;
+        // バックスラッシュエスケープ
+        if (escapeChar === '\\' && text[pos] === '\\') {
+          if (pos + 1 < textLen) {
+            const nextChar = text[pos + 1];
+            if (nextChar === '\\' || nextChar === quoteChar) {
+              cellValue += nextChar;
+              pos += 2;
+              continue;
+            } else {
+              // 不正なエスケープの検出
+              diagnostics.push(createInvalidEscapeDiagnostic(currentLineNumber, pos - rowStartPos + 1));
+              cellValue += text[pos];
+              pos++;
+              continue;
+            }
           }
         }
 
@@ -149,7 +153,6 @@ export function parseCsv(text: string, customDialect?: Partial<Dialect>): ParseR
     // 区切り文字の処理
     if (pos < textLen && text.startsWith(delimiter, pos)) {
       pos += delimiter.length;
-      // 末尾が区切り文字で終わっている場合の空セル処理
       if (pos >= textLen || text[pos] === '\r' || text[pos] === '\n') {
         currentCells.push({
           value: '',

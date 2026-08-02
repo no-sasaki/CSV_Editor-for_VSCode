@@ -97,11 +97,8 @@ export function detectEscapeChar(text: string, quoteChar = '"'): string {
   const backslashQuote = '\\' + quoteChar;
   const doubleQuote = quoteChar + quoteChar;
 
-  // バックスラッシュエスケープ \" の存在
   const hasBackslash = text.includes(backslashQuote);
 
-  // バックスラッシュを伴わない純粋な二重引用符 "" の存在チェック
-  // 例: \"\" はバックスラッシュエスケープ + 閉じ引用符なので純粋な二重エスケープではない
   let hasPureDoubleQuote = false;
   let idx = text.indexOf(doubleQuote);
   while (idx !== -1) {
@@ -119,6 +116,36 @@ export function detectEscapeChar(text: string, quoteChar = '"'): string {
 }
 
 /**
+ * CSV-FMT-041: ヘッダー行の自動判定
+ * 先頭行と後続行のデータ型（数値判定）からヘッダー有無を推定する
+ */
+export function detectHasHeader(text: string, delimiter: string): boolean {
+  const lines = text.split(/\r?\n|\r/).filter((line) => line.trim().length > 0);
+  if (lines.length < 2) return false;
+
+  const row1 = lines[0].split(delimiter).map((s) => s.trim().replace(/^"|"$/g, ''));
+  const row2 = lines[1].split(delimiter).map((s) => s.trim().replace(/^"|"$/g, ''));
+
+  if (row1.length !== row2.length) return false;
+
+  let headerScore = 0;
+  for (let i = 0; i < row1.length; i++) {
+    const val1 = row1[i];
+    const val2 = row2[i];
+
+    const val1IsNumber = !isNaN(Number(val1)) && val1 !== '';
+    const val2IsNumber = !isNaN(Number(val2)) && val2 !== '';
+
+    // 1行目が文字列で2行目が数値の場合、ヘッダーの可能性が高い
+    if (!val1IsNumber && val2IsNumber) {
+      headerScore++;
+    }
+  }
+
+  return headerScore > 0;
+}
+
+/**
  * 方言全体の自動判定
  */
 export function detectDialect(text: string, options?: Partial<Dialect>): Dialect {
@@ -126,7 +153,7 @@ export function detectDialect(text: string, options?: Partial<Dialect>): Dialect
   const delimiter = options?.delimiter ?? detectDelimiter(text);
   const quoteChar = options?.quoteChar ?? '"';
   const escapeChar = options?.escapeChar ?? detectEscapeChar(text, quoteChar);
-  const hasHeader = options?.hasHeader ?? false;
+  const hasHeader = options?.hasHeader ?? detectHasHeader(text, delimiter);
 
   return {
     delimiter,
@@ -136,5 +163,3 @@ export function detectDialect(text: string, options?: Partial<Dialect>): Dialect
     hasHeader,
   };
 }
-
-
