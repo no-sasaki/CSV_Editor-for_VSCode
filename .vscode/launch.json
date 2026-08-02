@@ -1,0 +1,33 @@
+{
+  // F5 でこの構成を実行すると Extension Development Host が起動する。
+  // 起動した新しいウィンドウで .csv / .tsv を開くと、本拡張のグリッドが表示される。
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "拡張機能を実行 (Extension Development Host)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/dist/**/*.js"
+      ],
+      "preLaunchTask": "npm: build"
+    },
+    {
+      // 手動確認用のサンプルを開いた状態で起動する
+      "name": "拡張機能を実行 + 手動確認用ファイルを開く",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}",
+        "${workspaceFolder}/samples"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/dist/**/*.js"
+      ],
+      "preLaunchTask": "npm: build"
+    }
+  ]
+}

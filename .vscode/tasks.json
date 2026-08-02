@@ -1,0 +1,18 @@
+{
+  // launch.json の preLaunchTask から参照される。
+  // F5 のたびに esbuild でバンドルし直してから Extension Development Host を起動する。
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "npm",
+      "script": "build",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [],
+      "label": "npm: build",
+      "detail": "esbuild で dist/extension.js と dist/webview.js を生成する"
+    }
+  ]
+}
