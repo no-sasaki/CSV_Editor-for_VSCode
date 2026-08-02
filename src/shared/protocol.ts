@@ -23,11 +23,14 @@ export interface RowData {
   end: number;
 }
 
-/** Webview 初期化・メタ情報ペイロード (全行データは含まず 1MB 未満) */
+/** Webview 初期化・メタ情報ペイロード (20万行でも 1MB 未満保証) */
 export interface TableMetaPayload {
   totalRows: number;
   totalCols: number;
-  viewOrder: number[];
+  /** viewOrder が [0, 1, 2...] の恒等写像であるか (配線サイズ削減) */
+  isIdentityViewOrder: boolean;
+  /** 非恒等時のみ送信される viewOrder */
+  viewOrder?: number[];
   dialect: Dialect;
   diagnostics: Diagnostic[];
   config: GridConfig;

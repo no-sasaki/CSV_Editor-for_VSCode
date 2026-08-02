@@ -8,6 +8,7 @@ describe('Protocol Type Tests', () => {
       data: {
         totalRows: 0,
         totalCols: 0,
+        isIdentityViewOrder: true,
         viewOrder: [],
         dialect: {
           delimiter: ',',

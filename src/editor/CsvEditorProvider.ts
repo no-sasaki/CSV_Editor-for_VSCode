@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { checkFileSizeLimit } from './sizeGuard';
-import { parseCsv } from '../csv/parser';
+import { parseCsv, ParseResult } from '../csv/parser';
+import { incrementalReparse, TextChangeRange } from '../model/reparse';
 import { TableMetaPayload, RowData, GridConfig, HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
 
 export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
@@ -34,12 +35,9 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
 
     webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
 
-    let currentParseResult = parseCsv(document.getText());
+    let currentParseResult: ParseResult = parseCsv(document.getText());
 
-    const sendMeta = () => {
-      const text = document.getText();
-      currentParseResult = parseCsv(text);
-
+    const buildMetaPayload = (parseResult: ParseResult): TableMetaPayload => {
       const savedConfig = this.context.workspaceState.get<GridConfig>(`gridConfig:${document.uri.toString()}`, {
         defaultRowHeight: 24,
         defaultColWidth: 100,
@@ -49,27 +47,29 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
         wrapText: false,
       });
 
-      const totalRows = currentParseResult.rows.length;
+      const totalRows = parseResult.rows.length;
       let maxCols = 0;
-      for (const r of currentParseResult.rows) {
+      for (const r of parseResult.rows) {
         if (r.cells.length > maxCols) maxCols = r.cells.length;
       }
 
-      // ADR-2: メタ情報のみを送信 (1MB 未満保証)
-      const payload: TableMetaPayload = {
+      // ADR-2: isIdentityViewOrder: true により 20万行でも 1MB 未満 (約50KB) を保証
+      return {
         totalRows,
         totalCols: maxCols,
-        viewOrder: Array.from({ length: totalRows }, (_, i) => i),
-        dialect: currentParseResult.dialect,
-        diagnostics: currentParseResult.diagnostics,
+        isIdentityViewOrder: true,
+        dialect: parseResult.dialect,
+        diagnostics: parseResult.diagnostics,
         config: savedConfig,
       };
+    };
 
+    const sendMeta = () => {
+      const payload = buildMetaPayload(currentParseResult);
       const msg: HostToWebviewMessage = {
         type: 'init',
         data: payload,
       };
-
       webviewPanel.webview.postMessage(msg);
     };
 
@@ -104,8 +104,21 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       webviewPanel.webview.postMessage(msg);
     };
 
+    // 指摘3: onDidChangeTextDocument に incrementalReparse を接続
     const changeDocumentSubscription = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document.uri.toString() === document.uri.toString()) {
+        const fullText = document.getText();
+        if (e.contentChanges.length > 0) {
+          const change = e.contentChanges[0];
+          const changeRange: TextChangeRange = {
+            startOffset: change.rangeOffset,
+            oldEndOffset: change.rangeOffset + change.rangeLength,
+            newText: change.text,
+          };
+          currentParseResult = incrementalReparse(currentParseResult, fullText, changeRange);
+        } else {
+          currentParseResult = parseCsv(fullText);
+        }
         sendMeta();
       }
     });

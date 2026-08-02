@@ -80,7 +80,7 @@ export class CanvasGridRenderer {
     ctx.textBaseline = 'middle';
 
     for (let r = viewport.startRow; r <= viewport.endRow; r++) {
-      const realRowIdx = meta.viewOrder[r] ?? r;
+      const realRowIdx = (meta.isIdentityViewOrder || !meta.viewOrder) ? r : meta.viewOrder[r] ?? r;
       const rowData = loadedRows.get(realRowIdx);
       const cellY = config.headerHeight + r * config.rowHeight - scrollTop;
 

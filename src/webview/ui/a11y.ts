@@ -38,7 +38,7 @@ export class AccessibilityManager {
     const colLabel = Table.getColumnLabel(c);
     const rowNumber = r + 1;
 
-    const realRowIdx = meta.viewOrder[r] ?? r;
+    const realRowIdx = (meta.isIdentityViewOrder || !meta.viewOrder) ? r : meta.viewOrder[r] ?? r;
     const row = loadedRows.get(realRowIdx);
     const cellVal = row && row.cells[c] ? row.cells[c].value : '';
 

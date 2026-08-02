@@ -17,7 +17,7 @@ export class FormulaBar {
     const colLabel = Table.getColumnLabel(c);
     this.nameBox.textContent = `${colLabel}${r + 1}`;
 
-    const realRowIdx = meta.viewOrder[r] ?? r;
+    const realRowIdx = (meta.isIdentityViewOrder || !meta.viewOrder) ? r : meta.viewOrder[r] ?? r;
     const row = loadedRows.get(realRowIdx);
     const cellVal = row && row.cells[c] ? row.cells[c].value : '';
     this.valueBox.textContent = cellVal;
