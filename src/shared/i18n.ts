@@ -82,6 +82,7 @@ const messages = {
     regexExecutionError: 'Regular expression execution error: {reason}',
     unknownError: 'Unknown error',
     replaceTargetMissing: 'The replacement target cell was not found.',
+    pasteSizeMismatch: 'Clipboard data does not evenly fit the selected range. Nothing was pasted.',
   },
   ja: {
     fileOpenFailed: 'ファイルを開けません。',
@@ -98,7 +99,7 @@ const messages = {
     noInjectionChanges: '数式として解釈されうる値はありません。', injectionChanges: '{count} セルを変更します。内容を確認して適用してください。', applyAfterReview: '確認して適用',
     insertRowAbove: '行を上に挿入', copyRow: '行をコピー', cutRow: '行を切り取り', moveRowUp: '行を上へ移動', autoFitRow: '行高を自動調整', insertRowBelow: '行を下に挿入', deleteRow: '行を削除', copyColumn: '列をコピー', cutColumn: '列を切り取り', autoFitColumn: '列幅を自動調整', sortAscending: '昇順に並べ替え', sortDescending: '降順に並べ替え', filterNotEmpty: 'フィルター（空セル以外）', insertColumnLeft: '列を左に挿入', copy: 'コピー', cut: '切り取り', paste: '貼り付け', insertColumnRight: '列を右に挿入', deleteColumn: '列を削除', moveColumnLeft: '列を左へ移動', moveColumnRight: '列を右へ移動', clearCells: 'セルをクリア',
     noSelection: 'セル選択なし', selectedCell: '選択: 行 {row}, 列 {column}', selectedCells: '選択: {rows} 行 × {columns} 列 ({cells} セル)', errorsWarnings: 'エラー・警告: {count}', status: '{rows} 行 × {columns} 列 | {selection}{diagnostics} | FPS: {fps} | UTF-8', ariaCell: '行 {row}, 列 {column}, 値: {value}',
-    regexSyntaxError: '正規表現の文法エラー: {reason}', regexTimeout: '正規表現の処理がタイムアウト（{timeout}ms）しました。パターンの見直しをお願いします。', regexExecutionError: '正規表現の実行エラー: {reason}', unknownError: '不明なエラー', replaceTargetMissing: '置換対象のセルが見つかりません。',
+    regexSyntaxError: '正規表現の文法エラー: {reason}', regexTimeout: '正規表現の処理がタイムアウト（{timeout}ms）しました。パターンの見直しをお願いします。', regexExecutionError: '正規表現の実行エラー: {reason}', unknownError: '不明なエラー', replaceTargetMissing: '置換対象のセルが見つかりません。', pasteSizeMismatch: 'クリップボードの大きさを選択範囲へ割り切れないため、貼り付けを中止しました。',
   },
 } as const;
 

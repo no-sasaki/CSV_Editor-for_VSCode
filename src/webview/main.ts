@@ -11,7 +11,7 @@ import { ContextMenu } from './ui/contextMenu';
 import { M6Panel } from './ui/m6Panel';
 import { FindReplacePanel } from './ui/findReplace';
 import { t } from './i18n';
-import { expandSingleValueForSelection, parseTsv } from './clipboard';
+import { parseTsv, preparePasteForSelection, resolvePasteTarget } from './clipboard';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewToHostMessage): void;
@@ -98,6 +98,15 @@ reopenWithEncodingButton.addEventListener('click', () => {
 });
 encodingWarningBar.append(encodingWarningText, reopenWithEncodingButton);
 container.appendChild(encodingWarningBar);
+
+const pasteNotice = document.createElement('div');
+pasteNotice.setAttribute('role', 'status');
+pasteNotice.style.display = 'none';
+pasteNotice.style.padding = '5px 8px';
+pasteNotice.style.backgroundColor = '#5a3d00';
+pasteNotice.style.color = '#ffffff';
+pasteNotice.style.fontSize = '12px';
+container.appendChild(pasteNotice);
 
 const m6Panel = new M6Panel(container, {
   previewDelimiter: (delimiter) => vscode.postMessage({ type: 'previewDelimiter', delimiter }),
@@ -413,9 +422,31 @@ async function pasteFromClipboard(): Promise<void> {
 }
 
 function handleClipboardText(text: string): void {
-  const pasteData = expandSingleValueForSelection(parseTsv(text), selection.ranges[0]);
-  if (pasteData.length === 0) return;
-  vscode.postMessage({ type: 'paste', params: { startViewRowIndex: selection.focusRow, startColIndex: selection.focusCol, pasteData, expandRowsAndCols: true } });
+  if (text.length === 0) {
+    // 画面外 textarea がフォーカスを持ったままにならないよう、空の Clipboard でもグリッドへ戻す。
+    a11y.focus();
+    return;
+  }
+
+  const prepared = preparePasteForSelection(parseTsv(text), selection.ranges[0]);
+  if (prepared.kind === 'rejected') {
+    pasteNotice.textContent = t.t('pasteSizeMismatch');
+    pasteNotice.style.display = 'block';
+    a11y.focus();
+    return;
+  }
+  if (prepared.pasteData.length === 0) {
+    a11y.focus();
+    return;
+  }
+
+  const target = resolvePasteTarget(selection.ranges[0], selection.focusRow, selection.focusCol);
+  pasteNotice.style.display = 'none';
+  vscode.postMessage({
+    type: 'paste',
+    params: { startViewRowIndex: target.row, startColIndex: target.col, pasteData: prepared.pasteData, expandRowsAndCols: true },
+  });
+  a11y.focus();
 }
 
 canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
@@ -641,9 +672,7 @@ window.addEventListener('paste', (e: ClipboardEvent) => {
   if (cellEditor.isEditing() || !tableMeta) return;
   e.preventDefault();
   const text = e.clipboardData?.getData('text/plain');
-  if (!text) return;
-  handleClipboardText(text);
-  a11y.focus();
+  handleClipboardText(text ?? '');
 });
 
 window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) => {

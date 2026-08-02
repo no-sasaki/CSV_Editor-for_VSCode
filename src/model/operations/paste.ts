@@ -11,6 +11,10 @@ export interface PasteParams {
   expandRowsAndCols?: boolean;
 }
 
+/**
+ * 貼り付けで必要な TextEdit を作る。追加行・追加列は編集前の Table に反映されないため、
+ * ループ中の追加状態はこの関数内で集約してから1つの Edit として出力する。
+ */
 export const paste: Operation<PasteParams> = (table, params) => {
   const edits: PureTextEdit[] = [];
   const { startViewRowIndex, startColIndex, pasteData, expandRowsAndCols = true } = params;
@@ -18,87 +22,65 @@ export const paste: Operation<PasteParams> = (table, params) => {
 
   if (pasteData.length === 0) return edits;
 
-  let maxRowAppended = table.rowCount - 1;
+  const appendedRows: string[] = [];
 
-  for (let r = 0; r < pasteData.length; r++) {
-    const rowData = pasteData[r];
-    const viewRowIndex = startViewRowIndex + r;
+  for (let rowOffset = 0; rowOffset < pasteData.length; rowOffset++) {
+    const rowData = pasteData[rowOffset] ?? [];
+    const viewRowIndex = startViewRowIndex + rowOffset;
     const row = table.getRow(viewRowIndex);
 
-    if (row) {
-      // 既存行への貼り付け
-      for (let c = 0; c < rowData.length; c++) {
-        const colIndex = startColIndex + c;
-        const cell = table.getCell(viewRowIndex, colIndex);
-        const newValue = rowData[c];
+    if (!row) {
+      if (!expandRowsAndCols) continue;
 
-        if (cell) {
-          const serialized = serializeCell(newValue, cell.quoted, dialect, 'preserve');
-          edits.push({
-            startOffset: getAbsoluteCellStart(row, cell),
-            endOffset: getAbsoluteCellEnd(row, cell),
-            newText: serialized,
-          });
-        } else if (expandRowsAndCols) {
-          // 列の拡張
-          const missingCols = colIndex - row.cells.length + 1;
-          let textToAppend = '';
-          for (let i = 0; i < missingCols - 1; i++) {
-            textToAppend += dialect.delimiter;
-          }
-          textToAppend += dialect.delimiter + serializeCell(newValue, false, dialect, 'preserve');
-          
-          const insertPos = row.end - row.lineEnding.length;
-          edits.push({
-            startOffset: insertPos,
-            endOffset: insertPos,
-            newText: textToAppend,
-          });
-        }
-      }
-    } else if (expandRowsAndCols) {
-      // 存在しない行（末尾）への行追加拡張
-      const newCells = [];
-      // 先行する空の列を埋める
-      for (let c = 0; c < startColIndex; c++) {
-        newCells.push({ value: '', quoted: false });
-      }
-      // 貼り付けデータを詰める
-      for (let c = 0; c < rowData.length; c++) {
-        newCells.push({ value: rowData[c], quoted: false });
-      }
-      
-      const newRowStr = serializeRow(newCells, dialect);
-      
-      const lastRow = table.getRow(maxRowAppended);
-      let insertPos = 0;
-      if (lastRow) {
-        insertPos = lastRow.end;
-        if (lastRow.lineEnding === '') {
-          // 最終行が改行を持たない場合、改行を補ってから新しい行を足す
-          edits.push({
-            startOffset: insertPos,
-            endOffset: insertPos,
-            newText: dialect.lineEnding + newRowStr,
-          });
-        } else {
-          edits.push({
-            startOffset: insertPos,
-            endOffset: insertPos,
-            newText: newRowStr,
-          });
-        }
-      } else {
-        // 全くの空ファイルへの貼り付け
-        edits.push({
-          startOffset: 0,
-          endOffset: 0,
-          newText: newRowStr,
-        });
-      }
-      maxRowAppended++;
+      const newCells = [
+        ...Array.from({ length: startColIndex }, () => ({ value: '', quoted: false })),
+        ...rowData.map((value) => ({ value, quoted: false })),
+      ];
+      appendedRows.push(serializeRow(newCells, dialect));
+      continue;
     }
+
+    const existingColumnCount = row.cells.length;
+    const replacementCount = Math.max(0, Math.min(rowData.length, existingColumnCount - startColIndex));
+
+    for (let columnOffset = 0; columnOffset < replacementCount; columnOffset++) {
+      const colIndex = startColIndex + columnOffset;
+      const cell = row.cells[colIndex];
+      if (!cell) continue;
+
+      edits.push({
+        startOffset: getAbsoluteCellStart(row, cell),
+        endOffset: getAbsoluteCellEnd(row, cell),
+        newText: serializeCell(rowData[columnOffset] ?? '', cell.quoted, dialect, 'preserve'),
+      });
+    }
+
+    if (!expandRowsAndCols || rowData.length <= replacementCount) continue;
+
+    const leadingBlankCount = Math.max(0, startColIndex - existingColumnCount);
+    const appendedValues = [
+      ...Array.from({ length: leadingBlankCount }, () => ''),
+      ...rowData.slice(replacementCount),
+    ];
+    const insertPos = row.end - row.lineEnding.length;
+    const appendedText = dialect.delimiter + appendedValues
+      .map((value) => serializeCell(value, false, dialect, 'preserve'))
+      .join(dialect.delimiter);
+
+    // 同じ行末へ複数 Edit を出すと適用順により CSV の区切りが壊れるため、行ごとに集約する。
+    edits.push({ startOffset: insertPos, endOffset: insertPos, newText: appendedText });
   }
+
+  if (appendedRows.length === 0) return edits;
+
+  // 追加行は表示順ではなく CSV 本文の末尾へ足す。Table は編集前の投影なので、追加済みの行を再照会しない。
+  const lastSourceRow = table.getSourceRow(table.sourceRowCount - 1);
+  const needsLeadingLineEnding = lastSourceRow !== undefined && lastSourceRow.lineEnding === '';
+  edits.push({
+    startOffset: lastSourceRow?.end ?? 0,
+    endOffset: lastSourceRow?.end ?? 0,
+    newText: (needsLeadingLineEnding ? dialect.lineEnding : '') + appendedRows.join(''),
+  });
 
   return edits;
 };

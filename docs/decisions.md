@@ -70,6 +70,11 @@
 理由: Webview の Canvas と `role=gridcell` は編集可能要素ではなく、貼り付けイベントの受信元になれない。エンコード変更もカスタムエディタがアクティブなままでは対象の TextEditor を取得できないため。
 影響: `src/webview/main.ts`, `src/webview/clipboard.ts`, `CsvEditorProvider`。Clipboard API の実機権限と Shift_JIS 再オープンは手動確認が必要。
 
+## 2026-08-02 M7-c の範囲貼り付け準備と末尾拡張の集約
+判断: 選択範囲への貼り付けデータは Webview の純粋関数で先に矩形化し、単一セル以外ではコピー元の縦横が選択範囲を割り切る場合だけ敷き詰める。割り切れない場合はホストへ貼り付けメッセージを送らず、i18n 済みの可視通知を表示する。`paste` の追加列は行単位、追加行はファイル末尾単位でそれぞれ1つの TextEdit に集約する。
+理由: 追加済みの行・列は編集前の Table 投影に存在しないため、ループ中に Table を再照会すると先頭挿入や同一オフセットへの複数挿入が起きる。貼り付け可否を Edit 生成より前に確定すれば、不一致時に本文を全く変更しない原子性も保てる。
+影響: `src/webview/clipboard.ts`, `src/webview/main.ts`, `src/model/operations/paste.ts`。CSV-CLIP-004, CSV-CLIP-010, CSV-CLIP-011-4, CSV-CLIP-012, CSV-CLIP-013, CSV-CLIP-015。
+
 ## 2026-08-02 M6 の並べ替え・フィルターの適用順
 判断: 並べ替えとフィルターは CSV テキストを変更せず、`Table.viewOrder` だけを更新する。両方が有効な場合は「ソート後の表示順をフィルターする」順に適用し、セル編集後の再パースでも同じ設定を再適用する。
 理由: ADR-6 の間接参照を守れば非表示行は本文から取り除かれず、CSV-FILTER-004 を構造的に満たせる。編集対象も可視行の viewRowIndex から実データ行へ解決されるため、CSV-FILTER-003 の対象が明確になる。
