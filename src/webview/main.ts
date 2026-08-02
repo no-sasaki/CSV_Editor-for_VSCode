@@ -8,6 +8,7 @@ import { StatusBar } from './ui/statusBar';
 import { FormulaBar } from './ui/formulaBar';
 import { CellEditor } from './ui/cellEditor';
 import { ContextMenu } from './ui/contextMenu';
+import { M6Panel } from './ui/m6Panel';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewToHostMessage): void;
@@ -84,6 +85,15 @@ reopenWithEncodingButton.addEventListener('click', () => {
 });
 encodingWarningBar.append(encodingWarningText, reopenWithEncodingButton);
 container.appendChild(encodingWarningBar);
+
+const m6Panel = new M6Panel(container, {
+  previewDelimiter: (delimiter) => vscode.postMessage({ type: 'previewDelimiter', delimiter }),
+  sort: (keys) => vscode.postMessage({ type: 'sortView', keys }),
+  filter: (filters) => vscode.postMessage({ type: 'filterView', filters }),
+  clearTransforms: () => vscode.postMessage({ type: 'clearViewTransforms' }),
+  previewInjection: () => vscode.postMessage({ type: 'previewInjectionProtection' }),
+  applyInjection: (changes) => vscode.postMessage({ type: 'applyInjectionProtection', changes }),
+});
 
 const canvasContainer = document.createElement('div');
 canvasContainer.style.flex = '1';
@@ -177,6 +187,7 @@ function render(): void {
   a11y.updateFocusState(tableMeta, loadedRows, selection);
   statusBar.update(tableMeta, selection, renderer.currentFps);
   formulaBar.update(tableMeta, loadedRows, selection);
+  m6Panel.setFocusColumn(selection.focusCol);
 }
 
 canvasContainer.addEventListener('wheel', (e: WheelEvent) => {
@@ -310,6 +321,38 @@ function isCellSelected(sel: SelectionState, r: number, c: number): boolean {
   return false;
 }
 
+function selectedCellsAsTsv(): string {
+  const range = selection.ranges[0];
+  if (!range) return '';
+  const lines: string[] = [];
+  for (let rowIndex = range.startRow; rowIndex <= range.endRow; rowIndex++) {
+    const row = loadedRows.get(rowIndex);
+    lines.push(Array.from({ length: range.endCol - range.startCol + 1 }, (_, offset) => row?.cells[range.startCol + offset]?.value ?? '').join('\t'));
+  }
+  return lines.join('\n');
+}
+
+async function copySelectionToClipboard(): Promise<void> {
+  await navigator.clipboard.writeText(selectedCellsAsTsv());
+}
+
+async function cutSelectionToClipboard(): Promise<void> {
+  await copySelectionToClipboard();
+  const clearParams: { viewRowIndex: number; colIndex: number }[] = [];
+  for (const range of selection.ranges) {
+    for (let rowIndex = range.startRow; rowIndex <= range.endRow; rowIndex++) {
+      for (let columnIndex = range.startCol; columnIndex <= range.endCol; columnIndex++) clearParams.push({ viewRowIndex: rowIndex, colIndex: columnIndex });
+    }
+  }
+  vscode.postMessage({ type: 'clearCells', params: clearParams });
+}
+
+async function pasteFromClipboard(): Promise<void> {
+  const text = await navigator.clipboard.readText();
+  const pasteData = text.split(/\r?\n/).filter((line, index, lines) => line !== '' || index !== lines.length - 1).map((line) => line.split('\t'));
+  vscode.postMessage({ type: 'paste', params: { startViewRowIndex: selection.focusRow, startColIndex: selection.focusCol, pasteData, expandRowsAndCols: true } });
+}
+
 canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
   e.preventDefault();
   if (!tableMeta) return;
@@ -334,6 +377,10 @@ canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
         label: '行を上に挿入',
         action: () => vscode.postMessage({ type: 'insertRows', params: { viewRowIndex: hit.row, position: 'above', count: 1 } })
       });
+      items.push({ label: '行をコピー', action: () => { void copySelectionToClipboard(); } });
+      items.push({ label: '行を切り取り', action: () => { void cutSelectionToClipboard(); } });
+      items.push({ label: '行を上へ移動', action: () => vscode.postMessage({ type: 'moveRows', params: { viewRowIndices: [hit.row], targetViewRowIndex: Math.max(0, hit.row - 1) } }) });
+      items.push({ label: '行高を自動調整', action: () => { layoutConfig.rowHeights[hit.row] = layoutConfig.rowHeight; saveConfig(); render(); } });
       items.push({
         label: '行を下に挿入',
         action: () => vscode.postMessage({ type: 'insertRows', params: { viewRowIndex: hit.row, position: 'below', count: 1 } })
@@ -349,11 +396,22 @@ canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
           vscode.postMessage({ type: 'deleteRows', params: { viewRowIndices: Array.from(rowsToDelete) } });
         }
       });
+      items.push({ label: '列をコピー', action: () => { void copySelectionToClipboard(); } });
+      items.push({ label: '列を切り取り', action: () => { void cutSelectionToClipboard(); } });
+      items.push({ label: '列幅を自動調整', action: () => { layoutConfig.colWidths[hit.col] = autoFitColumnWidth(hit.col, Array.from(loadedRows.values()), offscreenCtx); saveConfig(); render(); } });
+      items.push({ label: '昇順に並べ替え', action: () => vscode.postMessage({ type: 'sortView', keys: [{ columnIndex: hit.col, direction: 'ascending' }] }) });
+      items.push({ label: '降順に並べ替え', action: () => vscode.postMessage({ type: 'sortView', keys: [{ columnIndex: hit.col, direction: 'descending' }] }) });
+      items.push({ label: 'フィルター（空セル以外）', action: () => vscode.postMessage({ type: 'filterView', filters: [{ columnIndex: hit.col, operator: 'notEmpty' }] }) });
     } else if (isColHeader && !isRowHeader) {
       items.push({
         label: '列を左に挿入',
         action: () => vscode.postMessage({ type: 'insertCols', params: { colIndex: hit.col, position: 'left', count: 1 } })
       });
+      items.push({ label: 'コピー', action: () => { void copySelectionToClipboard(); } });
+      items.push({ label: '切り取り', action: () => { void cutSelectionToClipboard(); } });
+      items.push({ label: '貼り付け', action: () => { void pasteFromClipboard(); } });
+      items.push({ label: '検索', action: () => window.alert('検索は Ctrl/⌘+F で開きます。') });
+      items.push({ label: '置換', action: () => window.alert('置換は Ctrl/⌘+H で開きます。') });
       items.push({
         label: '列を右に挿入',
         action: () => vscode.postMessage({ type: 'insertCols', params: { colIndex: hit.col, position: 'right', count: 1 } })
@@ -538,6 +596,12 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
       // セル値を HTML として解釈しないため、案内文も textContent 経由で表示する。
       encodingWarningText.textContent = msg.message;
       encodingWarningBar.style.display = 'flex';
+      break;
+    case 'delimiterPreview':
+      m6Panel.showDelimiterPreview(msg.rows);
+      break;
+    case 'injectionPreview':
+      m6Panel.showInjectionPreview(msg.changes);
       break;
   }
 });

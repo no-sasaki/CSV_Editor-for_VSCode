@@ -78,7 +78,7 @@ describe('Performance Tests', () => {
     expect(incResult.rows[targetRowIdx].cells[0].value).toBe('99999');
   });
 
-  it('CSV-REPLACE-002: 20MB・20万行の全置換で進捗が完走まで届き、途中キャンセル時は編集を返さない', async () => {
+  it('CSV-REPLACE-002: 20MB・20万行の全置換で進捗が完走まで届き、途中キャンセル時は部分的な Edit を返す', async () => {
     const text = createTwentyMbTwoHundredThousandRowFixture();
     expect(Buffer.byteLength(text)).toBe(20 * 1024 * 1024);
 

@@ -80,8 +80,8 @@ export class CanvasGridRenderer {
     ctx.textBaseline = 'middle';
 
     for (let r = viewport.startRow; r <= viewport.endRow; r++) {
-      const realRowIdx = (meta.isIdentityViewOrder || !meta.viewOrder) ? r : meta.viewOrder[r] ?? r;
-      const rowData = loadedRows.get(realRowIdx);
+      // rowsData は表示行インデックスでキャッシュする。ADR-6 の実データ行解決はホスト側で完了済み。
+      const rowData = loadedRows.get(r);
       const cellY = config.headerHeight + r * config.rowHeight - scrollTop;
 
       for (let c = viewport.startCol; c <= viewport.endCol; c++) {

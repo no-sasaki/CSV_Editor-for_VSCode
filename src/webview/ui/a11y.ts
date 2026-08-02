@@ -38,8 +38,7 @@ export class AccessibilityManager {
     const colLabel = Table.getColumnLabel(c);
     const rowNumber = r + 1;
 
-    const realRowIdx = (meta.isIdentityViewOrder || !meta.viewOrder) ? r : meta.viewOrder[r] ?? r;
-    const row = loadedRows.get(realRowIdx);
+    const row = loadedRows.get(r);
     const cellVal = row && row.cells[c] ? row.cells[c].value : '';
 
     const ariaText = `行 ${rowNumber}, 列 ${colLabel}, 値: ${cellVal}`;

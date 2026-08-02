@@ -4,7 +4,7 @@ import { createEncodingWarningMessage, crSaveWarningMessage, probeFileEncoding }
 import { SafeLogger } from './safeLogger';
 import { parseCsv, ParseResult } from '../csv/parser';
 import { applyContentChanges } from '../model/reparse';
-import { buildMetaPayload } from './payloadBuilder';
+import { buildTableMetaPayload } from './payloadBuilder';
 import { RowData, GridConfig, HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
 import { Table } from '../model/Table';
 import { PureTextEdit } from '../model/operations/types';
@@ -18,6 +18,9 @@ import { deleteCols } from '../model/operations/deleteCols';
 import { moveCols } from '../model/operations/moveCols';
 import { paste } from '../model/operations/paste';
 import { executeSearchAllAsync, getReplacePreviewAsync, generateReplaceAllEditsAsync, CancellationToken } from '../search/engine';
+import { createFilteredViewOrder, ColumnFilter } from '../model/filter';
+import { createInjectionEdits, createInjectionPreview } from '../model/injectionProtection';
+import { createSortedViewOrder, SortKey } from '../model/sort';
 
 export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
   public static readonly viewType = 'csv-editor.csvEditor';
@@ -60,6 +63,9 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
     webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
 
     let currentParseResult: ParseResult = initialParseResult;
+    let currentTable = new Table(currentParseResult);
+    let sortKeys: SortKey[] = [];
+    let filters: ColumnFilter[] = [];
     const fileProbe = probeFileEncoding(document.uri, document.getText());
 
     const getSavedConfig = (): GridConfig => {
@@ -74,7 +80,7 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
     };
 
     const sendMeta = () => {
-      const payload = buildMetaPayload(currentParseResult, getSavedConfig());
+      const payload = buildTableMetaPayload(currentTable, getSavedConfig());
       const msg: HostToWebviewMessage = {
         type: 'init',
         data: payload,
@@ -90,11 +96,11 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
 
     const sendRowsData = (startRow: number, endRow: number) => {
       const rows: RowData[] = [];
-      const totalRows = currentParseResult.rows.length;
+      const totalRows = currentTable.rowCount;
       const actualEndRow = Math.min(totalRows - 1, endRow);
 
       for (let i = startRow; i <= actualEndRow; i++) {
-        const r = currentParseResult.rows[i];
+        const r = currentTable.getRow(i);
         if (r) {
           rows.push({
             cells: r.cells.map((c) => ({
@@ -119,10 +125,18 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
       webviewPanel.webview.postMessage(msg);
     };
 
+    const applyViewTransforms = () => {
+      currentTable = new Table(currentParseResult);
+      const hasHeader = currentParseResult.dialect.hasHeader;
+      if (sortKeys.length > 0) currentTable.setViewOrder(createSortedViewOrder(currentTable, sortKeys, hasHeader));
+      if (filters.length > 0) currentTable.setViewOrder(createFilteredViewOrder(currentTable, filters, hasHeader));
+    };
+
     const changeDocumentSubscription = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document.uri.toString() === document.uri.toString()) {
         const fullText = document.getText();
         currentParseResult = applyContentChanges(currentParseResult, fullText, e.contentChanges);
+        applyViewTransforms();
         sendMeta();
       }
     });
@@ -182,31 +196,31 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
           await this.context.workspaceState.update(`gridConfig:${document.uri.toString()}`, message.config);
           break;
         case 'editCells':
-          await applyPureEdits(editCells(new Table(currentParseResult), message.params));
+          await applyPureEdits(editCells(currentTable, message.params));
           break;
         case 'clearCells':
-          await applyPureEdits(clearCells(new Table(currentParseResult), message.params));
+          await applyPureEdits(clearCells(currentTable, message.params));
           break;
         case 'insertRows':
-          await applyPureEdits(insertRows(new Table(currentParseResult), message.params));
+          await applyPureEdits(insertRows(currentTable, message.params));
           break;
         case 'deleteRows':
-          await applyPureEdits(deleteRows(new Table(currentParseResult), message.params));
+          await applyPureEdits(deleteRows(currentTable, message.params));
           break;
         case 'moveRows':
-          await applyPureEdits(moveRows(new Table(currentParseResult), message.params, getOriginalTextMemoized));
+          await applyPureEdits(moveRows(currentTable, message.params, getOriginalTextMemoized));
           break;
         case 'insertCols':
-          await applyPureEdits(insertCols(new Table(currentParseResult), message.params));
+          await applyPureEdits(insertCols(currentTable, message.params));
           break;
         case 'deleteCols':
-          await applyPureEdits(deleteCols(new Table(currentParseResult), message.params));
+          await applyPureEdits(deleteCols(currentTable, message.params));
           break;
         case 'moveCols':
-          await applyPureEdits(moveCols(new Table(currentParseResult), message.params, getOriginalTextMemoized));
+          await applyPureEdits(moveCols(currentTable, message.params, getOriginalTextMemoized));
           break;
         case 'paste':
-          await applyPureEdits(paste(new Table(currentParseResult), message.params));
+          await applyPureEdits(paste(currentTable, message.params));
           break;
         case 'searchAll': {
           const token = new CancellationToken();
@@ -272,6 +286,37 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
         }
         case 'reopenWithEncoding':
           await vscode.commands.executeCommand('workbench.action.editor.reopenWithEncoding');
+          break;
+        case 'sortView':
+          sortKeys = message.keys;
+          applyViewTransforms();
+          sendMeta();
+          break;
+        case 'filterView':
+          filters = message.filters;
+          applyViewTransforms();
+          sendMeta();
+          break;
+        case 'clearViewTransforms':
+          sortKeys = [];
+          filters = [];
+          applyViewTransforms();
+          sendMeta();
+          break;
+        case 'previewDelimiter': {
+          const preview = parseCsv(document.getText(), { delimiter: message.delimiter });
+          webviewPanel.webview.postMessage({
+            type: 'delimiterPreview',
+            delimiter: message.delimiter,
+            rows: preview.rows.slice(0, 30).map((row) => row.cells.map((cell) => cell.value)),
+          } satisfies HostToWebviewMessage);
+          break;
+        }
+        case 'previewInjectionProtection':
+          webviewPanel.webview.postMessage({ type: 'injectionPreview', changes: createInjectionPreview(currentTable) } satisfies HostToWebviewMessage);
+          break;
+        case 'applyInjectionProtection':
+          await applyPureEdits(createInjectionEdits(currentTable, message.changes));
           break;
       }
     });

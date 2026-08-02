@@ -84,6 +84,26 @@ export interface ReplaceAllProgress {
   matchCount: number;
 }
 
+export type SortDirectionMessage = 'ascending' | 'descending';
+export type SortValueKindMessage = 'text' | 'number' | 'date';
+export interface SortKeyMessage {
+  columnIndex: number;
+  direction: SortDirectionMessage;
+  valueKind?: SortValueKindMessage;
+}
+export type FilterOperatorMessage = 'equals' | 'contains' | 'startsWith' | 'endsWith' | 'regex' | 'empty' | 'notEmpty';
+export interface ColumnFilterMessage {
+  columnIndex: number;
+  operator: FilterOperatorMessage;
+  value?: string;
+}
+export interface InjectionPreviewChange {
+  viewRowIndex: number;
+  columnIndex: number;
+  before: string;
+  after: string;
+}
+
 export type HostToWebviewMessage =
   | { type: 'init'; data: TableMetaPayload }
   | { type: 'rowsData'; startRow: number; endRow: number; rows: RowData[] }
@@ -92,7 +112,9 @@ export type HostToWebviewMessage =
   | { type: 'replacePreview'; searchId: string; preview: ReplacePreviewResult }
   | { type: 'replaceProgress'; searchId: string; progress: ReplaceAllProgress }
   | { type: 'replaceDone'; searchId: string; error?: string }
-  | { type: 'encodingWarning'; message: string };
+  | { type: 'encodingWarning'; message: string }
+  | { type: 'delimiterPreview'; delimiter: string; rows: string[][] }
+  | { type: 'injectionPreview'; changes: InjectionPreviewChange[] };
 
 export type WebviewToHostMessage =
   | { type: 'ready' }
@@ -112,4 +134,10 @@ export type WebviewToHostMessage =
   | { type: 'getReplacePreview'; searchId: string; scope: SearchScope; options: SearchOptions; replaceText: string }
   | { type: 'replaceAll'; searchId: string; scope: SearchScope; options: SearchOptions; replaceText: string }
   | { type: 'cancelSearch'; searchId: string }
-  | { type: 'reopenWithEncoding' };
+  | { type: 'reopenWithEncoding' }
+  | { type: 'sortView'; keys: SortKeyMessage[] }
+  | { type: 'filterView'; filters: ColumnFilterMessage[] }
+  | { type: 'clearViewTransforms' }
+  | { type: 'previewDelimiter'; delimiter: string }
+  | { type: 'previewInjectionProtection' }
+  | { type: 'applyInjectionProtection'; changes: InjectionPreviewChange[] };

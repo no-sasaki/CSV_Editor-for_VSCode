@@ -39,6 +39,11 @@ export class Table {
     return this.viewOrder.length;
   }
 
+  /** フィルター前を含む実データ行数。保存対象は常にこちら全体である。 */
+  public get sourceRowCount(): number {
+    return this.parseResult.rows.length;
+  }
+
   /**
    * 最大列数を取得
    */
@@ -76,6 +81,22 @@ export class Table {
     }
     const realIndex = this.viewOrder[viewRowIndex];
     return this.parseResult.rows[realIndex];
+  }
+
+  /** 実データ行インデックスから行を取得する。並べ替え・フィルターの判定専用。 */
+  public getSourceRow(sourceRowIndex: number): Row | undefined {
+    return this.parseResult.rows[sourceRowIndex];
+  }
+
+  /**
+   * ADR-6: 表示順だけを差し替える。CSV テキストは変更しないため非表示行も保存対象に残る。
+   */
+  public setViewOrder(sourceRowIndices: readonly number[]): void {
+    const unique = new Set(sourceRowIndices);
+    if (unique.size !== sourceRowIndices.length || sourceRowIndices.some((index) => index < 0 || index >= this.sourceRowCount)) {
+      throw new RangeError('表示順に不正な実データ行インデックスが含まれています。');
+    }
+    this.viewOrder = Int32Array.from(sourceRowIndices);
   }
 
   /**

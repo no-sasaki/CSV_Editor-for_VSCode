@@ -19,6 +19,14 @@ describe('Operations', () => {
     expect(edits[0].endOffset).toBe(text.indexOf('E,F'));
   });
 
+  it('CSV-ROW-011: 非連続の複数行を1つの操作用 Edit 群として生成する', () => {
+    const text = 'A\nB\nC\nD\n';
+    const edits = deleteRows(new Table(parseCsv(text)), { viewRowIndices: [1, 3] });
+
+    expect(edits).toHaveLength(2);
+    expect(edits.map((edit) => text.slice(edit.startOffset, edit.endOffset))).toEqual(['D\n', 'B\n']);
+  });
+
   it('insertRows: 指定行の前後に空行を追加する', () => {
     const text = 'A,B\nC,D\n';
     const table = new Table(parseCsv(text));
@@ -41,6 +49,14 @@ describe('Operations', () => {
     expect(edits[0].newText).toBe('');
     // 削除開始は A の後
     expect(text.substring(edits[0].startOffset, edits[0].endOffset)).toBe(',B');
+  });
+
+  it('CSV-COL-011: 非連続の複数列を各行からまとめて削除する', () => {
+    const text = 'A,B,C,D\n1,2,3,4\n';
+    const edits = deleteCols(new Table(parseCsv(text)), { colIndices: [0, 2] });
+
+    expect(edits).toHaveLength(4);
+    expect(edits.map((edit) => text.slice(edit.startOffset, edit.endOffset))).toEqual(['A,', ',C', '1,', ',3']);
   });
 
   it('insertCols: 全行にカンマを追加する', () => {

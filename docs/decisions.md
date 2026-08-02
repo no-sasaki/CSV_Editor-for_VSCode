@@ -64,3 +64,8 @@
 判断: ADR-7 に従い、文字コードは生バイトを BOM → 厳密 UTF-8 → CP932 の順で推定し、VS Code が渡すデコード済み本文と正規化比較して差異がある場合だけ Webview の警告バーを表示する。警告バーの操作は VS Code 標準の `workbench.action.editor.reopenWithEncoding` を起動する。CR 単独改行は生バイトから記録し、`onWillSaveTextDocument` の `waitUntil` 内で保存前の警告を表示する。
 理由: CustomTextEditorProvider は保存時のエンコードや CR 単独改行を自前制御できない。推定・通知だけを拡張の責務に留め、復旧と保存は VS Code の標準機能に委譲することで L-2 / L-3 と非改変原則を両立する。
 影響: `src/editor/encodingProbe.ts`, `src/editor/CsvEditorProvider.ts`, `src/webview/main.ts`, `src/shared/protocol.ts`
+
+## 2026-08-02 M6 の並べ替え・フィルターの適用順
+判断: 並べ替えとフィルターは CSV テキストを変更せず、`Table.viewOrder` だけを更新する。両方が有効な場合は「ソート後の表示順をフィルターする」順に適用し、セル編集後の再パースでも同じ設定を再適用する。
+理由: ADR-6 の間接参照を守れば非表示行は本文から取り除かれず、CSV-FILTER-004 を構造的に満たせる。編集対象も可視行の viewRowIndex から実データ行へ解決されるため、CSV-FILTER-003 の対象が明確になる。
+影響: `src/model/sort.ts`, `src/model/filter.ts`, `src/model/Table.ts`, `src/editor/CsvEditorProvider.ts`

@@ -1,4 +1,3 @@
-import { Table } from '../Table';
 import { PureTextEdit, Operation } from './types';
 import { getAbsoluteCellStart, getAbsoluteCellEnd } from '../../csv/offsets';
 import { serializeCell, serializeRow } from '../../csv/serializer';
@@ -60,8 +59,6 @@ export const paste: Operation<PasteParams> = (table, params) => {
     } else if (expandRowsAndCols) {
       // 存在しない行（末尾）への行追加拡張
       const newCells = [];
-      const endCol = startColIndex + rowData.length;
-      
       // 先行する空の列を埋める
       for (let c = 0; c < startColIndex; c++) {
         newCells.push({ value: '', quoted: false });

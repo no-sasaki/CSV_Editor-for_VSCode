@@ -37,10 +37,14 @@ export function executeRegexBatchSafe(
   try {
     vm.runInContext(code, ctx, { timeout: timeoutMs });
     return { matches: ctx.result.matches };
-  } catch (error: any) {
-    if (error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+  } catch (error: unknown) {
+    const code = typeof error === 'object' && error !== null && 'code' in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+    if (code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
       return { matches: [], error: `正規表現の処理がタイムアウト（${timeoutMs}ms）しました。パターンの見直しをお願いします。` };
     }
-    return { matches: [], error: '正規表現の実行エラー: ' + error.message };
+    const reason = error instanceof Error ? error.message : '不明なエラー';
+    return { matches: [], error: '正規表現の実行エラー: ' + reason };
   }
 }

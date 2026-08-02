@@ -1,4 +1,4 @@
-import { executeRegexBatchSafe, BatchRegexResult } from './regexGuard';
+import { executeRegexBatchSafe } from './regexGuard';
 import { SearchOptions, MatchResult, CellMatch } from '../shared/protocol';
 
 export interface BatchMatchResult {
@@ -40,8 +40,9 @@ export function matchCellsBatch(
     try {
       // 構文チェック
       new RegExp(pattern, flags);
-    } catch (e: any) {
-      return { matches: [], error: '正規表現の文法エラー: ' + e.message };
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : '不明なエラー';
+      return { matches: [], error: '正規表現の文法エラー: ' + reason };
     }
 
     const texts = cells.map(c => c.value);

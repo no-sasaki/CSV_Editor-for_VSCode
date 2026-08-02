@@ -1,4 +1,3 @@
-import { Table } from '../Table';
 import { PureTextEdit, TextSourcingOperation } from './types';
 import { getAbsoluteCellStart, getAbsoluteCellEnd } from '../../csv/offsets';
 

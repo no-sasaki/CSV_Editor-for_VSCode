@@ -1,4 +1,3 @@
-import { Table } from '../Table';
 import { PureTextEdit, Operation } from './types';
 import { serializeRow } from '../../csv/serializer';
 

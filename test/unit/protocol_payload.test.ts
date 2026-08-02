@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import { parseCsv } from '../../src/csv/parser';
-import { buildMetaPayload } from '../../src/editor/payloadBuilder';
+import { buildMetaPayload, buildTableMetaPayload } from '../../src/editor/payloadBuilder';
 import { HostToWebviewMessage, GridConfig } from '../../src/shared/protocol';
+import { Table } from '../../src/model/Table';
 
 describe('ADR-2 Webview Windowing Payload Size Tests', () => {
   it('20万行 (20MB) CSV を開いた際の CsvEditorProvider.buildMetaPayload 初回 init メッセージのペイロードサイズが 1MB 未満であること', () => {
@@ -40,5 +41,19 @@ describe('ADR-2 Webview Windowing Payload Size Tests', () => {
     console.log(`[ADR-2 200k-row Payload Verification] 200,000-row (20MB) Init Payload Size: ${serializedSize} bytes (${sizeInMB.toFixed(3)} MB)`);
 
     expect(sizeInMB).toBeLessThan(1.0);
+  });
+});
+
+describe('ADR-6 表示順ペイロード', () => {
+  it('CSV-SORT-001: 非恒等の viewOrder を Webview に明示送信する', () => {
+    const table = new Table(parseCsv('id\n2\n1\n'));
+    table.setViewOrder([0, 2, 1]);
+    const config: GridConfig = { defaultRowHeight: 24, defaultColWidth: 100, colWidths: {}, rowHeights: {}, showRowNumbers: true, wrapText: false };
+
+    const payload = buildTableMetaPayload(table, config);
+
+    expect(payload.isIdentityViewOrder).toBe(false);
+    expect(payload.viewOrder).toEqual([0, 2, 1]);
+    expect(payload.totalRows).toBe(3);
   });
 });

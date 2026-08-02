@@ -1,4 +1,3 @@
-import { Table } from '../Table';
 import { PureTextEdit, Operation } from './types';
 import { getAbsoluteCellStart, getAbsoluteCellEnd } from '../../csv/offsets';
 import { serializeCell } from '../../csv/serializer';
