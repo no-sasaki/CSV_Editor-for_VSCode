@@ -17,7 +17,7 @@ import { insertCols } from '../model/operations/insertCols';
 import { deleteCols } from '../model/operations/deleteCols';
 import { moveCols } from '../model/operations/moveCols';
 import { paste } from '../model/operations/paste';
-import { executeSearchAllAsync, getReplacePreviewAsync, generateReplaceAllEditsAsync, CancellationToken } from '../search/engine';
+import { executeSearchAllAsync, getReplacePreviewAsync, generateReplaceAllEditsAsync, generateReplaceOneEdit, CancellationToken } from '../search/engine';
 import { createFilteredViewOrder, ColumnFilter } from '../model/filter';
 import { createInjectionEdits, createInjectionPreview } from '../model/injectionProtection';
 import { createSortedViewOrder, SortKey } from '../model/sort';
@@ -274,6 +274,16 @@ export class CsvEditorProvider implements vscode.CustomTextEditorProvider {
             }
           }
           this.searchCancellationTokens.delete(message.searchId);
+          break;
+        }
+        case 'replaceOne': {
+          const res = generateReplaceOneEdit(currentTable, message.target, message.options, message.replaceText);
+          if (res.error) {
+            webviewPanel.webview.postMessage({ type: 'replaceDone', searchId: message.searchId, error: res.error });
+          } else {
+            if (res.edit) await applyPureEdits([res.edit]);
+            webviewPanel.webview.postMessage({ type: 'replaceDone', searchId: message.searchId });
+          }
           break;
         }
         case 'cancelSearch': {

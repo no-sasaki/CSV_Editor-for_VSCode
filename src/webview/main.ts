@@ -1,6 +1,6 @@
 import { HostToWebviewMessage, WebviewToHostMessage, TableMetaPayload, RowData } from '../shared/protocol';
 import { LayoutConfig, calculateColumnOffsets, hitTestCell, autoFitColumnWidth } from './grid/layout';
-import { SelectionState, createInitialSelection, selectCell, expandSelection } from './grid/selection';
+import { SelectionState, createInitialSelection, selectCell, expandSelection, normalizeRange } from './grid/selection';
 import { handleKeyNavigation } from './grid/keymap';
 import { CanvasGridRenderer } from './grid/renderer';
 import { AccessibilityManager } from './ui/a11y';
@@ -9,6 +9,7 @@ import { FormulaBar } from './ui/formulaBar';
 import { CellEditor } from './ui/cellEditor';
 import { ContextMenu } from './ui/contextMenu';
 import { M6Panel } from './ui/m6Panel';
+import { FindReplacePanel } from './ui/findReplace';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewToHostMessage): void;
@@ -35,6 +36,7 @@ let selection: SelectionState = createInitialSelection(0, 0);
 let scrollTop = 0;
 let scrollLeft = 0;
 let isMouseDown = false;
+let searchMatches: import('../shared/protocol').CellMatch[] = [];
 
 const container = document.getElementById('grid-container') || document.body;
 container.style.display = 'flex';
@@ -93,6 +95,35 @@ const m6Panel = new M6Panel(container, {
   clearTransforms: () => vscode.postMessage({ type: 'clearViewTransforms' }),
   previewInjection: () => vscode.postMessage({ type: 'previewInjectionProtection' }),
   applyInjection: (changes) => vscode.postMessage({ type: 'applyInjectionProtection', changes }),
+});
+
+const findReplacePanel = new FindReplacePanel(container, {
+  search: (searchId, scope, options) => vscode.postMessage({ type: 'searchAll', searchId, scope, options }),
+  preview: (searchId, scope, options, replaceText) => vscode.postMessage({ type: 'getReplacePreview', searchId, scope, options, replaceText }),
+  replaceOne: (searchId, options, replaceText, target) => vscode.postMessage({ type: 'replaceOne', searchId, options, replaceText, target: { viewRowIndex: target.cell.viewRowIndex, colIndex: target.cell.colIndex, result: target.result } }),
+  replaceAll: (searchId, scope, options, replaceText) => vscode.postMessage({ type: 'replaceAll', searchId, scope, options, replaceText }),
+  cancel: (searchId) => vscode.postMessage({ type: 'cancelSearch', searchId }),
+  activateMatch: (match) => {
+    selection = selectCell(match.viewRowIndex, match.colIndex);
+    fetchVisibleRowsIfNeeded();
+    render();
+  },
+  getScope: (type) => {
+    if (type === 'all') return { type };
+    if (type === 'selection') return { type, ranges: selection.ranges };
+    if (type === 'row') return { type, indices: Array.from(new Set(selection.ranges.flatMap((range) => {
+      const normalized = normalizeRange(range);
+      return Array.from({ length: normalized.endRow - normalized.startRow + 1 }, (_, offset) => normalized.startRow + offset);
+    }))) };
+    return { type, indices: Array.from(new Set(selection.ranges.flatMap((range) => {
+      const normalized = normalizeRange(range);
+      return Array.from({ length: normalized.endCol - normalized.startCol + 1 }, (_, offset) => normalized.startCol + offset);
+    }))) };
+  },
+  updateHighlights: (matches) => {
+    searchMatches = matches;
+    render();
+  },
 });
 
 const canvasContainer = document.createElement('div');
@@ -183,7 +214,7 @@ window.addEventListener('resize', resizeCanvas);
 function render(): void {
   if (!tableMeta) return;
 
-  renderer.render(tableMeta, loadedRows, layoutConfig, selection, scrollTop, scrollLeft);
+  renderer.render(tableMeta, loadedRows, layoutConfig, selection, scrollTop, scrollLeft, searchMatches);
   a11y.updateFocusState(tableMeta, loadedRows, selection);
   statusBar.update(tableMeta, selection, renderer.currentFps);
   formulaBar.update(tableMeta, loadedRows, selection);
@@ -410,8 +441,8 @@ canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
       items.push({ label: 'コピー', action: () => { void copySelectionToClipboard(); } });
       items.push({ label: '切り取り', action: () => { void cutSelectionToClipboard(); } });
       items.push({ label: '貼り付け', action: () => { void pasteFromClipboard(); } });
-      items.push({ label: '検索', action: () => window.alert('検索は Ctrl/⌘+F で開きます。') });
-      items.push({ label: '置換', action: () => window.alert('置換は Ctrl/⌘+H で開きます。') });
+      items.push({ label: '検索', action: () => findReplacePanel.open(false) });
+      items.push({ label: '置換', action: () => findReplacePanel.open(true) });
       items.push({
         label: '列を右に挿入',
         action: () => vscode.postMessage({ type: 'insertCols', params: { colIndex: hit.col, position: 'right', count: 1 } })
@@ -452,6 +483,8 @@ canvasContainer.addEventListener('contextmenu', (e: MouseEvent) => {
           vscode.postMessage({ type: 'clearCells', params: clearParams });
         }
       });
+      items.push({ label: '検索', action: () => findReplacePanel.open(false) });
+      items.push({ label: '置換', action: () => findReplacePanel.open(true) });
     }
 
     if (items.length > 0) {
@@ -482,6 +515,17 @@ window.addEventListener('mouseup', () => {
 
 window.addEventListener('keydown', (e: KeyboardEvent) => {
   if (!tableMeta || cellEditor.active) return;
+
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    findReplacePanel.open(false);
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+    e.preventDefault();
+    findReplacePanel.open(true);
+    return;
+  }
 
   const visibleRowCount = Math.floor((canvasContainer.clientHeight - layoutConfig.headerHeight) / layoutConfig.rowHeight);
 
@@ -572,6 +616,8 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
   switch (msg.type) {
     case 'init':
       tableMeta = msg.data;
+      // 文書変更後の検索結果は古いセル値・文字位置を指すため、再検索まで描画しない。
+      searchMatches = [];
       if (msg.data.config) {
         layoutConfig.rowHeight = msg.data.config.defaultRowHeight ?? layoutConfig.rowHeight;
         layoutConfig.defaultColWidth = msg.data.config.defaultColWidth ?? layoutConfig.defaultColWidth;
@@ -591,6 +637,18 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
       layoutConfig.colWidths = msg.config.colWidths ?? layoutConfig.colWidths;
       layoutConfig.wrapText = msg.config.wrapText ?? layoutConfig.wrapText;
       render();
+      break;
+    case 'searchResult':
+      findReplacePanel.setSearchResult(msg.searchId, msg.matches, msg.error);
+      break;
+    case 'replacePreview':
+      findReplacePanel.setPreview(msg.searchId, msg.preview);
+      break;
+    case 'replaceProgress':
+      findReplacePanel.setProgress(msg.searchId, msg.progress);
+      break;
+    case 'replaceDone':
+      findReplacePanel.setDone(msg.searchId, msg.error);
       break;
     case 'encodingWarning':
       // セル値を HTML として解釈しないため、案内文も textContent 経由で表示する。

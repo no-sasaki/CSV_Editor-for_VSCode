@@ -1,6 +1,6 @@
 import { Table } from '../model/Table';
 import { matchCellsBatch } from './matcher';
-import { SearchScope, SearchOptions, CellMatch, ReplacePreviewResult, ReplaceAllProgress } from '../shared/protocol';
+import { SearchScope, SearchOptions, CellMatch, MatchResult, ReplacePreviewResult, ReplaceAllProgress } from '../shared/protocol';
 import { PureTextEdit } from '../model/operations/types';
 import { serializeCell } from '../csv/serializer';
 import { getAbsoluteCellStart, getAbsoluteCellEnd } from '../csv/offsets';
@@ -143,6 +143,34 @@ function computeReplacement(originalValue: string, cellMatch: CellMatch, replace
     }
     return result;
   }
+}
+
+/** 1件置換でも全置換と同じエスケープ規則・セル範囲計算を利用する。 */
+export function generateReplaceOneEdit(
+  table: Table,
+  target: { viewRowIndex: number; colIndex: number; result: MatchResult },
+  options: SearchOptions,
+  replaceText: string
+): { edit?: PureTextEdit; error?: string } {
+  const row = table.getRow(target.viewRowIndex);
+  const cell = row?.cells[target.colIndex];
+  if (!row || !cell) return { error: '置換対象のセルが見つかりません。' };
+
+  const replacement = computeReplacement(
+    cell.value,
+    { viewRowIndex: target.viewRowIndex, colIndex: target.colIndex, results: [target.result] },
+    replaceText,
+    options.isRegex
+  );
+  if (replacement === cell.value) return {};
+
+  return {
+    edit: {
+      startOffset: getAbsoluteCellStart(row, cell),
+      endOffset: getAbsoluteCellEnd(row, cell),
+      newText: serializeCell(replacement, cell.quoted, table.dialect, 'preserve')
+    }
+  };
 }
 
 /**

@@ -1,7 +1,7 @@
 import { PureTextEdit, TextSourcingOperation } from './types';
 
 export interface MoveRowsParams {
-  /** 移動する連続行の表示インデックス (昇順) */
+  /** 移動する行の表示インデックス。非連続指定でも元の表示順を維持する。 */
   viewRowIndices: number[];
   /** 移動先となる表示インデックス (この行の前に挿入される) */
   targetViewRowIndex: number;

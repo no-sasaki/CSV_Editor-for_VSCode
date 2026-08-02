@@ -133,6 +133,7 @@ export type WebviewToHostMessage =
   | { type: 'searchAll'; searchId: string; scope: SearchScope; options: SearchOptions }
   | { type: 'getReplacePreview'; searchId: string; scope: SearchScope; options: SearchOptions; replaceText: string }
   | { type: 'replaceAll'; searchId: string; scope: SearchScope; options: SearchOptions; replaceText: string }
+  | { type: 'replaceOne'; searchId: string; options: SearchOptions; replaceText: string; target: { viewRowIndex: number; colIndex: number; result: MatchResult } }
   | { type: 'cancelSearch'; searchId: string }
   | { type: 'reopenWithEncoding' }
   | { type: 'sortView'; keys: SortKeyMessage[] }

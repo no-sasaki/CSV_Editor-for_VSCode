@@ -69,3 +69,8 @@
 判断: 並べ替えとフィルターは CSV テキストを変更せず、`Table.viewOrder` だけを更新する。両方が有効な場合は「ソート後の表示順をフィルターする」順に適用し、セル編集後の再パースでも同じ設定を再適用する。
 理由: ADR-6 の間接参照を守れば非表示行は本文から取り除かれず、CSV-FILTER-004 を構造的に満たせる。編集対象も可視行の viewRowIndex から実データ行へ解決されるため、CSV-FILTER-003 の対象が明確になる。
 影響: `src/model/sort.ts`, `src/model/filter.ts`, `src/model/Table.ts`, `src/editor/CsvEditorProvider.ts`
+
+## 2026-08-02 M4-b としての検索・置換 UI 補完
+判断: M4 のエンジン層完了後に判明した Webview UI の欠落は、M6 の機能として混在させず、計画書に追加された「M4 UI 層」完了条件を実装・報告上は M4-b として扱う。
+理由: 検索・置換は M4 の要件であり、UI の欠落を M6 の完了で覆い隠さないため。1件置換は現在選択中の `MatchResult` を明示的に送信して純粋な `TextEdit` を生成し、同じセル内の他の一致を変更しない。
+影響: `src/webview/ui/findReplace.ts`, `src/webview/main.ts`, `src/search/engine.ts`, `src/shared/protocol.ts`, M4 UI 層の完了確認。

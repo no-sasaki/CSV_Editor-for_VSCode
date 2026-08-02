@@ -1,6 +1,6 @@
 import { LayoutConfig, calculateColumnOffsets, getVisibleViewport } from './layout';
 import { SelectionState, isCellSelected, normalizeRange } from './selection';
-import { TableMetaPayload, RowData } from '../../shared/protocol';
+import { CellMatch, TableMetaPayload, RowData } from '../../shared/protocol';
 import { Table } from '../../model/Table';
 
 export class CanvasGridRenderer {
@@ -28,7 +28,8 @@ export class CanvasGridRenderer {
     config: LayoutConfig,
     selection: SelectionState,
     scrollTop: number,
-    scrollLeft: number
+    scrollLeft: number,
+    searchMatches: CellMatch[] = []
   ): void {
     // FPS 計測
     const now = performance.now();
@@ -75,6 +76,8 @@ export class CanvasGridRenderer {
       if (!diagMap.has(d.line)) diagMap.set(d.line, []);
       diagMap.get(d.line)?.push(d.message);
     }
+    const matchMap = new Map<string, CellMatch>();
+    for (const match of searchMatches) matchMap.set(`${match.viewRowIndex}:${match.colIndex}`, match);
 
     ctx.font = '13px "Segoe UI", Tahoma, Geneva, Verdana, sans-serif';
     ctx.textBaseline = 'middle';
@@ -108,6 +111,12 @@ export class CanvasGridRenderer {
         ctx.lineWidth = 1;
         ctx.strokeRect(cellX, cellY, cellW, cellH);
 
+        const cellMatch = matchMap.get(`${r}:${c}`);
+        if (cellMatch) {
+          ctx.fillStyle = '#8a6d00';
+          ctx.fillRect(cellX + 1, cellY + 1, cellW - 2, cellH - 2);
+        }
+
         // テキスト描画 (CSV-VIEW-015: wrapText サポート)
         if (cellVal) {
           ctx.fillStyle = '#cccccc';
@@ -137,6 +146,16 @@ export class CanvasGridRenderer {
             }
           } else {
             // 単一行描画
+            // Canvas 上でも一致した文字列の位置だけを明示する。値は DOM に渡さない。
+            if (cellMatch) {
+              ctx.fillStyle = '#d7ba00';
+              for (const result of cellMatch.results) {
+                const prefixWidth = ctx.measureText(cellVal.slice(0, result.matchIndex)).width;
+                const matchWidth = ctx.measureText(cellVal.slice(result.matchIndex, result.matchIndex + result.matchLength)).width;
+                ctx.fillRect(cellX + 6 + prefixWidth, cellY + 4, matchWidth, cellH - 8);
+              }
+              ctx.fillStyle = '#cccccc';
+            }
             ctx.fillText(cellVal, cellX + 6, cellY + cellH / 2);
           }
 

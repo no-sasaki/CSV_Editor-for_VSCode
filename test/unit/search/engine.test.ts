@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Table } from '../../../src/model/Table';
 import { parseCsv } from '../../../src/csv/parser';
-import { executeSearchAllAsync, getReplacePreviewAsync, generateReplaceAllEditsAsync } from '../../../src/search/engine';
+import { executeSearchAllAsync, getReplacePreviewAsync, generateReplaceAllEditsAsync, generateReplaceOneEdit } from '../../../src/search/engine';
 
 describe('Search Engine', () => {
   const text = 'A,B,C\nApple,banana,2026-08-02\napple pie,APPLE,foo\n';
@@ -36,6 +36,24 @@ describe('Search Engine', () => {
     expect(res.edits[1].newText).toBe('Orange pie');
     // APPLE -> Orange
     expect(res.edits[2].newText).toBe('Orange');
+  });
+
+  it('CSV-REPLACE-001: 現在の一致文字列だけを置換し、同じセル内の他の一致は残す', async () => {
+    const singleText = 'A,B\nx,apple apple\n';
+    const singleTable = new Table(parseCsv(singleText));
+    const searchResult = await executeSearchAllAsync(singleTable, { type: 'all' }, { query: 'apple', isRegex: false, matchCase: false, matchCell: false });
+    const target = searchResult.matches[0];
+    const res = generateReplaceOneEdit(singleTable, {
+      viewRowIndex: target.viewRowIndex,
+      colIndex: target.colIndex,
+      result: target.results[1]
+    }, { query: 'apple', isRegex: false, matchCase: false, matchCell: false }, 'orange');
+
+    expect(res.error).toBeUndefined();
+    expect(res.edit).toBeDefined();
+    const edit = res.edit!;
+    const resultText = singleText.slice(0, edit.startOffset) + edit.newText + singleText.slice(edit.endOffset);
+    expect(resultText).toBe('A,B\nx,apple orange\n');
   });
 
   it('CSV-REPLACE-004: 正規表現キャプチャグループ置換 ($& 使用)', async () => {
